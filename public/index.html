@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a3d52">
+<title>두근두근 주식시장</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="student">
+<!-- 입장 화면 -->
+<main id="join" class="screen">
+  <div class="mkt-bg" aria-hidden="true"><svg viewBox="0 0 400 200" preserveAspectRatio="none"><polyline class="l1" points="0,170 40,150 70,160 110,120 150,130 190,90 230,105 270,60 310,75 350,35 400,20"/><polyline class="l2" points="0,190 50,175 90,185 130,150 170,165 210,140 250,150 290,115 330,125 370,95 400,90"/></svg></div>
+  <div class="join-card">
+    <h1 class="logo-title">두근두근 <em>주식시장</em></h1>
+    <p class="join-sub">친구들과 함께 하는 주식 투자 게임</p>
+    <img class="join-art" src="/illustrations/investor.svg" alt="">
+    <form id="joinForm" autocomplete="off">
+      <label class="fld"><span>방 코드</span><input id="code" inputmode="numeric" maxlength="6" placeholder="선생님 화면의 숫자" required></label>
+      <label class="fld"><span>별명 <small>(8글자까지)</small></span><input id="name" maxlength="8" placeholder="예) 주식왕지우" required></label>
+      <div class="fld"><span>나의 캐릭터</span><div id="animals" class="animals" role="radiogroup" aria-label="캐릭터 고르기"></div></div>
+      <p id="joinErr" class="err" role="alert"></p>
+      <button class="btn big full" type="submit"><i data-ic="rocket"></i>주식시장 입장하기</button>
+    </form>
+  </div>
+</main>
+
+<!-- 게임 화면 -->
+<main id="game" class="screen" hidden>
+  <header id="hud">
+    <div class="who"><img id="meAv" class="av" alt=""><b id="meName"></b></div>
+    <div id="dayChip" class="daychip"></div>
+    <div id="timer" class="timer" hidden><i data-ic="clock"></i><span id="timeLeft">0:00</span></div>
+    <button id="soundBtn" class="iconbtn" type="button" aria-label="소리 켜고 끄기"><i data-ic="speaker-high"></i></button>
+  </header>
+
+  <section id="wallet" class="card wallet">
+    <div class="w-top">
+      <div>
+        <small>내 전 재산 <button id="helpTotal" class="qbtn" type="button" aria-label="전 재산이란?">?</button></small>
+        <b id="total" class="total">0원</b>
+        <span id="totalPct" class="chg flat">0.0%</span>
+      </div>
+      <div class="rankbox"><small>우리 반 순위</small><b id="rank">-</b></div>
+    </div>
+    <div class="w-parts">
+      <div><i data-ic="wallet"></i><small>현금</small><b id="cash">0</b></div>
+      <div><i data-ic="chart-line-up"></i><small>주식</small><b id="stockVal">0</b></div>
+      <div><i data-ic="piggy-bank"></i><small>예금</small><b id="deposit">0</b></div>
+    </div>
+  </section>
+
+  <section id="phaseBanner" class="banner-card"></section>
+  <section id="content"></section>
+
+  <section id="badgeShelf" class="card shelf" hidden>
+    <h3><i data-ic="medal"></i>내 배지</h3>
+    <div id="badges" class="badges"></div>
+  </section>
+  <p class="credit">아이콘·그림: <a href="https://icons8.com" target="_blank" rel="noopener">Icons8</a> · Phosphor · 소리: Kenney (CC0)</p>
+</main>
+
+<!-- 사고팔기 창 -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-bg" data-close></div>
+  <div class="sheet-box" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <button class="iconbtn sheet-x" type="button" data-close aria-label="닫기"><i data-ic="x"></i></button>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/icons.js"></script>
+<script src="/common.js"></script>
+<script src="/sound.js"></script>
+<script src="/student.js"></script>
+</body>
+</html>

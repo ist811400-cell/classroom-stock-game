@@ -1,0 +1,21 @@
+# Render 배포 설정 (Blueprint)
+# Render 대시보드 → New → Blueprint 에서 이 저장소를 고르면 아래 설정으로 서버가 만들어집니다.
+# 공개 모드: 주소만 알면 어느 학교 선생님이든 비밀번호 없이 방을 만들 수 있어요.
+services:
+  - type: web
+    name: classroom-stock-market
+    runtime: node
+    plan: free # 수업 중에 잠들지 않게 하려면 starter(유료)로 바꾸세요
+    region: singapore
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PUBLIC_MODE
+        value: "1"
+      # 동시에 열 수 있는 방의 최대 개수
+      - key: MAX_ROOMS
+        value: "300"

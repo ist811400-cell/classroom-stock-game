@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>두근두근 주식시장 - 선생님 화면</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/teacher.css">
+</head>
+<body class="teacher">
+<div id="stage">
+  <!-- 위 상태줄 -->
+  <header id="top">
+    <div class="brand">두근두근 <em>주식시장</em></div>
+    <div id="dayBadge" class="day">대기실</div>
+    <div id="phs"></div>
+    <button id="timerBtn" class="timer2" type="button" title="눌러서 멈춤/다시 시작" hidden><span id="tLeft">0:00</span><small>남은 시간</small></button>
+    <button id="plus30" class="sb2" type="button" title="30초 더" hidden>+30</button>
+    <button id="nextBtn" class="next" type="button">게임 시작</button>
+  </header>
+
+  <!-- 거리 풍경 (회사 빌딩) -->
+  <section id="scene">
+    <div class="sky" data-p="morning"></div><div class="sky" data-p="day"></div><div class="sky" data-p="evening"></div><div class="sky" data-p="night"></div>
+    <div class="stars"></div><div class="sun"></div><div class="moon"></div>
+    <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
+    <svg class="skyline far" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0,200V131H32V200ZM35,200V144H77V200ZM77,200V82H125V200ZM125,200V143H158V200ZM162,200V146H190V200ZM190,200V97H225V200ZM225,200V139H254V200ZM258,200V143H293V200ZM299,200V135H339V200ZM340,200V143H382V200ZM386,200V100H426V200ZM426,200V145H455V200ZM459,200V113H485V200ZM488,200V81H514V200ZM514,200V111H554V200ZM558,200V127H606V200ZM606,200V126H646V200ZM648,200V80H673V200ZM678,200V143H702V200ZM706,200V87H734V200ZM739,200V96H778V200ZM784,200V91H816V200ZM820,200V104H856V200ZM858,200V127H887V200ZM892,200V119H938V200ZM938,200V112H978V200ZM982,200V107H1019V200Z"/></svg>
+    <svg class="skyline near" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0,200V157H44V200ZM48,200V168H80V200ZM84,200V165H127V200ZM133,200V166H173V200ZM176,200V173H219V200ZM224,200V127H256V200ZM260,200V125H308V200ZM314,200V154H354V200ZM359,200V137H400V200ZM403,200V146H451V200ZM451,200V170H507V200ZM509,200V131H554V200ZM559,200V172H591V200ZM596,200V156H648V200ZM653,200V132H701V200ZM707,200V157H751V200ZM756,200V133H798V200ZM800,200V146H830V200ZM832,200V136H867V200ZM867,200V172H912V200ZM913,200V157H967V200ZM968,200V160H1021V200Z"/></svg>
+    <div class="street"><i class="lane"></i></div>
+    <div id="shops"></div>
+    <div id="leftChip" class="schip"></div>
+    <div id="sright"></div>
+    <div id="bubbles"></div>
+  </section>
+
+  <!-- 아래 큰 판 -->
+  <section id="board"></section>
+
+  <footer id="foot">
+    <span id="roomCode" class="hint"></span>
+    <span id="onlineCnt" class="hint"></span>
+    <span class="sp"></span>
+    <button id="btnPlayers" type="button">참가자</button>
+    <button id="btnRules" type="button">게임 방법</button>
+    <button id="btnSound" type="button">소리: 음악+효과음</button>
+    <button id="btnFull" type="button">전체 화면</button>
+    <button id="btnEnd" type="button">게임 끝내기</button>
+    <button id="btnReset" type="button">처음부터</button>
+    <span class="hint credit2">그림·아이콘 Icons8 · Phosphor · 소리 Kenney</span>
+  </footer>
+
+  <div id="ov"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<!-- 선생님 확인 -->
+<div id="gate" class="gate" hidden>
+  <form id="gateForm" class="gate-card">
+    <h1 class="logo-title">두근두근 <em>주식시장</em></h1>
+    <p>선생님 비밀번호를 넣으면 새 게임 방이 만들어져요.<br><small>서버 검은 창에 나온 숫자예요.</small></p>
+    <input id="pin" inputmode="numeric" autocomplete="off" placeholder="비밀번호">
+    <p id="gateErr" class="err"></p>
+    <button class="btn big full" type="submit">방 만들기</button>
+  </form>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/icons.js"></script>
+<script src="/common.js"></script>
+<script src="/sound.js"></script>
+<script src="/teacher.js"></script>
+</body>
+</html>
