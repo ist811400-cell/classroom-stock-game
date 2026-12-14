@@ -37,6 +37,9 @@
     <button id="soundBtn" class="iconbtn" type="button" aria-label="소리 켜고 끄기"><i data-ic="speaker-high"></i></button>
   </header>
 
+  <!-- 휴대폰: 한 줄로 쭉 / 크롬북(넓은 화면): 왼쪽 colA(지갑·미션) + 오른쪽 colB(회사·뉴스) -->
+  <div class="cols">
+  <div class="colA">
   <section id="wallet" class="card wallet">
     <div class="w-top">
       <div>
@@ -44,22 +47,27 @@
         <b id="total" class="total">0원</b>
         <span id="totalPct" class="chg flat">0.0%</span>
       </div>
-      <div class="rankbox"><small>우리 반 순위</small><b id="rank">-</b></div>
+      <div class="rankbox"><small>우리 반 순위</small><b id="rank">-</b><span id="stars" class="stars" title="오늘의 투자왕 별" hidden></span></div>
     </div>
     <div class="w-parts">
       <div><i data-ic="wallet"></i><small>현금</small><b id="cash">0</b></div>
       <div><i data-ic="chart-line-up"></i><small>주식</small><b id="stockVal">0</b></div>
       <div><i data-ic="piggy-bank"></i><small>예금</small><b id="deposit">0</b></div>
     </div>
+    <div id="cpiBar" class="cpibar"></div>
   </section>
 
   <section id="phaseBanner" class="banner-card"></section>
-  <section id="content"></section>
+  <p id="boostBar" class="boostbar" hidden><span>🔥</span><span><b>역전 찬스!</b> 오늘은 퀴즈·미션 보너스를 2배로 받아요.</span></p>
+  <div id="side"></div>
 
   <section id="badgeShelf" class="card shelf" hidden>
     <h3><i data-ic="medal"></i>내 배지</h3>
     <div id="badges" class="badges"></div>
   </section>
+  </div>
+  <div class="colB"><section id="content"></section></div>
+  </div>
   <p class="credit">아이콘·그림: <a href="https://icons8.com" target="_blank" rel="noopener">Icons8</a> · Phosphor · 소리: Kenney (CC0)</p>
 </main>
 
@@ -71,6 +79,9 @@
     <div id="sheetBody"></div>
   </div>
 </div>
+
+<!-- 장중 속보 -->
+<div id="flashPop" class="flashpop" role="alert" hidden></div>
 
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/socket.io/socket.io.js"></script>

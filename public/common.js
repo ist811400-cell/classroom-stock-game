@@ -75,6 +75,18 @@ window.T = (() => {
     if (!s) s = '0';
     return `${neg ? '−' : ''}${s}원`;
   }
+  // 공동 등수까지 읽기 쉽게
+  const rankText = (rank, tie) => `${tie ? '공동 ' : ''}${rank}등`;
+  // 회사 카드에 붙이는 뉴스 표시. 심화 모드에서는 좋은지 나쁜지 알려 주지 않아요.
+  const NEWS_MARK = { preview: ['pv', '예고'], reveal: ['rv', '발표'], rumor: ['ru', '소문'], bubble: ['bu', '거품 경고'] };
+  function newsMarks(news, co) {
+    return (news || [])
+      .filter((n) => n.co === co && n.kind !== 'bubble')
+      .map((n) => {
+        const [cls, text] = NEWS_MARK[n.kind] || (n.tag === 'good' ? ['good', '좋은 소식'] : n.tag === 'bad' ? ['bad', '나쁜 소식'] : ['nw', '뉴스']);
+        return el('em', { class: `nmark ${cls}` }, `${n.kind === 'rumor' ? '🗣' : '📰'} ${text}`);
+      });
+  }
   // 오르면 ▲ 빨강, 내리면 ▼ 파랑 (우리나라 주식 색)
   const arrow = (n) => (n > 0 ? '▲' : n < 0 ? '▼' : '—');
 
@@ -238,5 +250,5 @@ window.T = (() => {
     setTimeout(() => box.remove(), 3400);
   }
 
-  return { el, $, icon, hydrateIcons, img, avatar, logo, ANIMAL_NAMES, toast, store, num, won, wonKo, signed, pct, dir, arrow, countUp, spark, floatText, floatAt, coinRain, confetti, flash, shake, bump, badgePop };
+  return { el, $, icon, hydrateIcons, img, avatar, logo, ANIMAL_NAMES, toast, store, num, won, wonKo, signed, pct, dir, arrow, rankText, newsMarks, countUp, spark, floatText, floatAt, coinRain, confetti, flash, shake, bump, badgePop };
 })();
