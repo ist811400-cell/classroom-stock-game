@@ -245,12 +245,15 @@ function resetGame(room) {
   room.market = {};
   for (const c of D.COMPANIES) room.market[c.id] = { price: c.price, prev: c.price, history: [c.price], open: c.price, yclose: c.price, gap: 0, gapWhy: [], flash: null, lastCrowd: 0, netWon: 0, buyQty: 0, sellQty: 0, buyStreak: 0 };
   room.today = null;
-  room.used = { news: new Set(), rumors: new Set(), macro: new Set(), quiz: new Set(), mission: [] };
+  room.used = { news: new Set(), rumors: new Set(), macro: new Set(), quiz: new Set(), mission: [], follow: new Set() };
   room.feed = [];
   room.result = null;
   room.final = null;
   room.plan = null; // 예고 뉴스(선반영)·깜짝 속보·경제 뉴스 날짜
-  room.rate = D.DEPOSIT_RATE; // 예금 이자(금리). 심화 모드에서는 금리 뉴스에 따라 바뀌어요
+  room.rate = D.DEPOSIT_RATE; // 예금 이자(금리). 금리 뉴스가 나오면 바뀌어요
+  room.rateLog = []; // 금리가 바뀐 기록 { day, from, to }
+  room.learned = []; // 이번 판에서 배운 경제 지식 { day, topic, say }
+  room.told = {}; // 길게 설명해 준 횟수 (같은 설명을 날마다 되풀이하지 않게)
   room.cpi = D.PRICE_START; // 물가 (라면 한 봉지 값)
   room.cpiHist = [D.PRICE_START];
   room.depGrow = 1; // 예금만 했을 때 불어난 배수 (비교용)
@@ -369,6 +372,21 @@ const isPreviewDay = (room) => room.plan && room.day === room.plan.preview.day;
 const isRevealDay = (room) => room.plan && room.day === room.plan.preview.day + 1;
 const isShockDay = (room) => room.plan && room.plan.shock && room.day === room.plan.shock.day;
 
+// 금리 뉴스: 예금 이자가 바로 바뀌고, 물가 속도도 함께 바뀌어요
+function changeRate(room, m) {
+  if (!m.rate) return null;
+  const from = room.rate;
+  const to = m.rate > 0 ? Math.min(3, from + 1) : from > 1 ? from - 1 : 0.5;
+  if (to === from) return null;
+  room.rate = to;
+  room.rateLog.push({ day: room.day, from, to });
+  return { from, to };
+}
+const rateText = (r) => (r ? ` 든든은행 예금 이자도 하루 ${r.from}% → ${r.to}%로 ${r.to > r.from ? '올라요' : '내려요'}! (${r.to > r.from ? '물가가 빨리 오르고 있어서 금리를 올렸어요' : '경기가 힘들어서 금리를 내렸어요'}. 이제 물가는 하루 ${D.INFLATION_BY_RATE[r.to]}%씩 올라요.)` : '');
+// 중요한 경제 지식이 담긴 사건인지, 그렇다면 주제가 무엇인지 (방향은 알려 주지 않아요)
+const KEY_TOPIC = { preview: '예고된 소식', reveal: '예고의 결과', bubble: '거품' };
+const keyTopic = (n) => (n.kind === 'macro' ? D.MACRO_INFO[n.macroId]?.topic : KEY_TOPIC[n.kind]) || null;
+
 function pickNews(room) {
   const used = room.used;
   const news = [];
@@ -412,16 +430,8 @@ function pickNews(room) {
   if (advId) {
     // 심화 모드 경제 뉴스 (금리 뉴스면 예금 이자도 바로 바뀌어요)
     const m = D.ADV_MACRO.find((x) => x.id === advId);
-    let body = m.body;
-    let rate = null;
-    if (m.rate) {
-      const from = room.rate;
-      const to = m.rate > 0 ? Math.min(3, from + 1) : from > 1 ? from - 1 : 0.5;
-      room.rate = to;
-      rate = { from, to };
-      body += ` 든든은행 예금 이자도 하루 ${from}% → ${to}%로 ${to > from ? '올라요' : '내려요'}! (${to > from ? '물가가 빨리 오르고 있어서 금리를 올렸어요' : '경기가 힘들어서 금리를 내렸어요'}. 이제 물가는 하루 ${D.INFLATION_BY_RATE[to]}%씩 올라요.)`;
-    }
-    news.push({ id: `a-${m.id}`, kind: 'macro', adv: true, macroId: m.id, co: null, tag: m.tag, title: m.title, body, think: m.think, eff: m.eff, why: m.why, rate });
+    const rate = changeRate(room, m);
+    news.push({ id: `a-${m.id}`, kind: 'macro', adv: true, macroId: m.id, co: null, tag: m.tag, title: m.title, body: m.body + rateText(rate), think: m.think, eff: m.eff, why: m.why, rate });
   } else if (room.day % 2 === 0) {
     const rp = D.RUMORS.map((r, i) => ({ ...r, i })).filter((r) => !used.rumors.has(r.i) && !taken.has(r.co));
     if (rp.length) {
@@ -436,7 +446,8 @@ function pickNews(room) {
     if (mp.length) {
       const m = pick(mp);
       used.macro.add(m.i);
-      news.push({ id: `m${m.i}`, kind: 'macro', co: null, tag: m.tag, title: m.title, body: m.body, think: m.think, eff: m.eff, why: m.why });
+      const rate = changeRate(room, m);
+      news.push({ id: `m${m.i}`, kind: 'macro', macroId: m.id, co: null, tag: m.tag, title: m.title, body: m.body + rateText(rate), think: m.think, eff: m.eff, why: m.why, rate });
     }
   }
   // 심화 모드: 거품 경고 중인 회사가 있으면 아침에 알려 줘요
@@ -449,7 +460,8 @@ function pickNews(room) {
       think: '거품은 언제 꺼질지 아무도 몰라요. 계속 들고 있을까, 팔까?',
     });
   }
-  return news;
+  // 중요한 사건이 맨 먼저 나오게
+  return [...news.filter(keyTopic), ...news.filter((n) => !keyTopic(n))];
 }
 function pickQuiz(room) {
   // 발표 다음 날엔 선반영 퀴즈, 깜짝 속보 다음 날엔 분산 투자 퀴즈
@@ -500,7 +512,7 @@ function startDay(room) {
 const round10 = (v) => Math.max(1000, Math.round(v / 10) * 10);
 const mean = ([a, b]) => (a + b) / 2;
 const r1 = (v) => Math.round(v * 10) / 10;
-const plus = (v) => `${v > 0 ? '+' : ''}${r1(v)}%`;
+const plus = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${r1(Math.abs(v))}%`;
 // 하루에 어제 마감 가격의 ±30%를 넘지 못해요
 const inLimit = (m, price) => round10(clamp(price, m.yclose * (1 - LIMIT / 100), m.yclose * (1 + LIMIT / 100)));
 
@@ -517,11 +529,13 @@ function overnight(room) {
     m.yclose = m.price;
     m.flash = null;
     m.gapWhy = [];
+    m.gapTags = [];
     let gap = 0;
     // 어제 친구들이 몰려서 오른(내린) 만큼은 아침에 제자리로 돌아와요 (발표 날 회사는 선반영과 헷갈리지 않게 빼요)
     const isRv = isRevealDay(room) && room.plan.preview.co === c.id;
     if (Math.abs(m.lastCrowd) >= 0.5 && !isRv) {
       gap -= m.lastCrowd;
+      m.gapTags.push(m.lastCrowd > 0 ? '어제 몰린 만큼 제자리' : '어제 판 만큼 제자리');
       m.gapWhy.push(m.lastCrowd > 0 ? '어제 친구들이 몰려 사서 올랐던 만큼 아침에 제자리로 돌아왔어요.' : '어제 친구들이 많이 팔아서 내렸던 만큼 아침에 제자리로 돌아왔어요.');
     }
     m.lastCrowd = 0;
@@ -534,13 +548,16 @@ function overnight(room) {
         g = mean(n.eff) * R.newsSize * (n.tag === 'good' ? R.gapGood : R.gapBad);
         if (n.dividend) g += (n.dividend / m.yclose) * 100 * 0.6; // 배당금을 받으려는 사람들도 미리 사요
         m.gapWhy.push(n.tag === 'good' ? '소식을 먼저 본 사람들이 밤사이 미리 샀어요.' : '소식을 먼저 본 사람들이 밤사이 미리 팔았어요.');
+        m.gapTags.push('뉴스 미리 반영');
       } else if (n.kind === 'preview') {
         g = mean(n.eff) * R.gapPreview;
         m.gapWhy.push('예고를 먼저 본 사람들이 밤사이 미리 샀어요.');
+        m.gapTags.push('예고 미리 반영');
       } else if (n.kind === 'rumor') {
         const up = mean(n.effTrue) > 0;
         g = R.rumorTrue * mean(n.effTrue) + (1 - R.rumorTrue) * mean(n.effFalse) + (up ? 1 : -1) * R.rumorExtra;
         m.gapWhy.push(up ? '소문을 듣고 밤사이 미리 산 사람들이 있어요.' : '소문을 듣고 밤사이 미리 판 사람들이 있어요.');
+        m.gapTags.push('소문 미리 반영');
       }
       n.rest = total - g;
       gap += g;
@@ -550,7 +567,10 @@ function overnight(room) {
     const mGap = !macro || isRv ? 0 : R.gapMacro * (!advM ? mean(macro.eff) : advM.by?.[c.id] ? mean(advM.by[c.id]) : mean(macro.eff) * c.beta);
     m.macroRest = m.macro - mGap;
     gap += mGap;
-    if (Math.abs(mGap) >= 0.5) m.gapWhy.push(`경제 뉴스를 본 사람들이 밤사이 미리 ${mGap > 0 ? '샀' : '팔았'}어요.`);
+    if (Math.abs(mGap) >= 0.5) {
+      m.gapWhy.push(`경제 뉴스를 본 사람들이 밤사이 미리 ${mGap > 0 ? '샀' : '팔았'}어요.`);
+      m.gapTags.push('경제 뉴스 미리 반영');
+    }
     m.price = inLimit(m, m.yclose * (1 + gap / 100));
     m.open = m.price;
     m.prev = m.price; // 장중 변화는 '오늘 시작 가격'과 비교해요
@@ -558,18 +578,22 @@ function overnight(room) {
   }
 }
 // ② 장중 속보: 아침 뉴스의 뒷이야기가 장 중간에 나와서 주가가 바로 움직여요
-function followOf(n) {
+function followOf(room, n) {
   const up = n.rest > 0;
   const set = D.FOLLOW[`${n.tag}${up ? 'Up' : 'Down'}`];
   const own = set.by[n.co];
-  const f = pick([...set.any, ...(own ? [own, own] : [])]);
+  const used = room.used.follow;
+  const all = [...set.any, ...(own ? [own, own] : [])];
+  if (all.every((x) => used.has(x.title))) for (const x of all) used.delete(x.title);
+  const f = pick(all.filter((x) => !used.has(x.title)));
+  used.add(f.title);
   return { up, title: f.title.replace('{co}', CO[n.co].name), body: f.body };
 }
 function planFlashes(room) {
   const list = [];
   for (const n of room.today.news) {
     if (n.kind !== 'company' || n.tag === 'mixed') continue;
-    n.follow = followOf(n);
+    n.follow = followOf(room, n);
     if (Math.abs(n.rest) >= 1.5 && rnd() < (n.flip ? R.flashFlip : R.flashSame)) list.push(n);
   }
   const T = room.settings.tradeSec * 1000;
@@ -664,6 +688,7 @@ function closeMarket(room) {
   const cpiNow = { from: Math.round(cpiFrom), to: Math.round(room.cpi), rate: inflationOf(room), pct: Math.round((room.cpi / D.PRICE_START - 1) * 1000) / 10 };
   const changes = [];
   let popped = null; // 오늘 꺼진 거품
+  let crowded = false; // 친구들이 몰린 회사가 있었는지
   for (const c of D.COMPANIES) {
     const m = room.market[c.id];
     const mine = news.filter((n) => n.co === c.id && n.kind !== 'bubble');
@@ -698,29 +723,58 @@ function closeMarket(room) {
     const dayPct = ((to - m.yclose) / m.yclose) * 100; // 어제 마감 → 오늘 마감
     const limit = dayPct >= LIMIT - 0.1 ? 'up' : dayPct <= -LIMIT + 0.1 ? 'down' : null;
     if (isPv) pv.prePct = r1(dayPct);
+    // 설명 글: 문장(reasons)은 이 회사에만 해당하는 이야기만. 여러 회사에 되풀이되는 까닭은 짧은 이름표(tags)로,
+    // 모두에게 해당하는 설명은 notes에 한 번만 적어요.
     const reasons = [];
-    if (Math.abs(m.gap) >= 0.5) reasons.push(`🌙 밤사이 ${plus(m.gap)} 움직인 채 시작했어요. ${m.gapWhy.join(' ')}`);
+    const tags = [];
     for (const n of mine) {
-      if (n.kind === 'rumor') reasons.push(`${n.isTrue ? '소문이 사실이었어요!' : '소문은 거짓이었어요.'} ${n.why}`);
-      else if (n.kind !== 'company' || n.tag === 'mixed') reasons.push(n.why);
-      else {
+      if (n.kind === 'rumor') {
+        tags.push({ k: 'rumor', t: n.isTrue ? '소문 → 사실' : '소문 → 거짓' });
+        reasons.push(n.why);
+      } else if (n.kind === 'preview') {
+        tags.push({ k: 'key', t: '예고' });
+        reasons.push(n.why);
+      } else if (n.kind === 'reveal') {
+        tags.push({ k: 'key', t: '발표' });
+        reasons.push(pv.beat ? `어제 예고 때 ${plus(pv.prePct)} 올랐는데, 발표가 예상보다 더 좋아서 또 올랐어요.` : `어제 예고 때 이미 ${plus(pv.prePct)} 오른 소식이라, 발표 날에는 오히려 내렸어요.`);
+      } else if (n.tag === 'mixed') {
+        tags.push({ k: 'news', t: '좋은 점 + 나쁜 점' });
+        reasons.push(n.why);
+      } else {
         const good = n.tag === 'good';
-        if (n.fired) reasons.push(`⚡ 장중 속보 "${n.follow.title.replace(/"/g, '')}" (${plus(m.flash.pct)}) ${n.follow.body}`);
-        else if (n.flip) reasons.push(`${good ? '좋은' : '나쁜'} 소식이었지만, 마감 무렵 새 소식이 나왔어요. "${n.follow.title.replace(/"/g, '')}" ${n.follow.body}`);
-        else if (realPct > 0 === good) reasons.push(n.why);
-        else reasons.push(`${n.why} 하지만 그만큼은 아침 가격에 거의 다 들어가 있어서(선반영), 장중에는 ${good ? '더 오르지 못했어요' : '더 내리지 않았어요'}.`);
+        tags.push({ k: n.tag, t: good ? '좋은 소식' : '나쁜 소식' });
+        if (n.fired) reasons.push(`⚡ "${n.follow.title.replace(/"/g, '')}" ${n.follow.body}`);
+        else if (n.flip) reasons.push(`마감 무렵 새 소식! "${n.follow.title.replace(/"/g, '')}" ${n.follow.body}`);
+        else {
+          reasons.push(n.why);
+          // 소식과 반대로 움직였으면 그 까닭을 꼭 적어요
+          if (realPct > 0 !== good) {
+            const end = good ? '내렸어요' : '올랐어요';
+            const same = (x) => x > 0 === realPct > 0;
+            reasons.push(
+              Math.abs(crowd) >= 1.5 && same(crowd) ? `그런데 친구들이 많이 ${good ? '팔아서' : '사서'} 오히려 ${end}.`
+              : macro && Math.abs(mEff) >= 1.5 && same(mEff) ? `그런데 경제 뉴스의 힘이 더 커서 오히려 ${end}.`
+              : `그런데 이 ${good ? '기대' : '걱정'}는 아침 가격에 이미 들어가 있어서, 장이 열린 뒤에는 오히려 ${end}.`.replace('걱정는', '걱정은')
+            );
+          }
+        }
       }
     }
-    if (isRv) reasons.push(pv.beat ? `어제 예고 날 이미 ${plus(pv.prePct)} 올랐지만, 발표가 예상보다 훨씬 좋았어요. 예상한 만큼은 이미 주가에 들어 있었고(선반영), 예상을 넘은 부분이 새 정보라서 또 올랐어요!` : `어제 예고 날 이미 ${plus(pv.prePct)} 올랐어요. 모두가 아는 소식은 이미 주가에 들어 있어요. 이걸 "선반영"이라고 해요!`);
-    if (shock) reasons.unshift(`⚡ 장이 닫히기 직전 깜짝 속보! ${shock.title}. ${shock.why}`);
-    if (pop) reasons.unshift(`🫧 거품이 꺼졌어요! ${crowd <= -1.5 ? '친구들이 팔기 시작하자 다들 따라 팔려고 해서, ' : ''}회사가 좋아진 것보다 너무 많이 올랐던 가격이 한꺼번에 무너졌어요. 사려는 사람이 없었어요.`);
-    else if (bub && bub.day < room.day) reasons.push('🫧 거품 경고 중! 아직 버티고 있지만 언제 꺼질지는 아무도 몰라요.');
-    if (macro && advM?.by?.[c.id]) reasons.push(`(경제 뉴스) ${advM.byWhy[c.id]}`);
-    else if (macro && advM) reasons.push(`(경제 뉴스) ${macro.why}${c.beta >= 1.4 ? ' 위험도가 높은 회사라 더 크게 움직였어요.' : c.beta <= 0.6 ? ' 위험도가 낮은 회사라 덜 흔들렸어요.' : ''}`);
-    else if (macro) reasons.push(`(경제 뉴스) ${macro.why}`);
-    if (!mine.length && !macro && !shock && !pop) reasons.push(Math.abs(realPct) < 3 ? '특별한 뉴스가 없어서 조금만 움직였어요.' : '특별한 뉴스는 없었지만 시장 분위기에 따라 움직였어요. 주가는 예측하기 어려워요!');
-    if (crowd >= 1.5) reasons.push(`우리 반 친구들이 많이 사서 ${realPct > 0 ? '가격이 더 올랐어요' : '그나마 덜 내렸어요'}. (사려는 사람↑ → 가격↑) 하지만 너무 몰린 만큼은 내일 아침 제자리로 돌아와요.`);
-    if (crowd <= -1.5) reasons.push(`우리 반 친구들이 많이 팔아서 ${realPct < 0 ? '가격이 더 내렸어요' : '조금 덜 올랐어요'}. (팔려는 사람↑ → 가격↓) 하지만 너무 몰린 만큼은 내일 아침 제자리로 돌아와요.`);
+    if (shock) {
+      tags.unshift({ k: 'key', t: '⚡ 깜짝 속보' });
+      reasons.unshift(`${shock.title}. ${shock.why}`);
+    }
+    if (pop) {
+      tags.unshift({ k: 'key', t: '🫧 거품 꺼짐' });
+      reasons.unshift(crowd <= -1.5 ? '친구들이 팔기 시작하자 다들 따라 팔려고 했어요.' : '너무 많이 올랐던 가격이 한꺼번에 무너졌어요.');
+    } else if (bub && bub.day < room.day) tags.push({ k: 'key', t: '🫧 거품 경고 중' });
+    // 경제 뉴스만으로 밤사이 움직인 것은 모든 회사가 똑같으니 '경제 뉴스' 이름표 하나로 충분해요
+    const onlyMacro = m.gapTags.length === 1 && m.gapTags[0] === '경제 뉴스 미리 반영' && Math.abs(mEff) >= 0.5;
+    if (Math.abs(m.gap) >= 0.5 && !onlyMacro) tags.push({ k: 'gap', t: `🌙 밤사이 ${plus(m.gap)}${m.gapTags.length ? ` (${m.gapTags.join(', ')})` : ''}` });
+    if (macro && Math.abs(mEff) >= 0.5) tags.push({ k: 'macro', t: `🌐 경제 뉴스 ${plus(mEff)}` });
+    if (crowd >= 1.5) tags.push({ k: 'crowd', t: '🙋 친구들이 많이 샀어요 ↑' });
+    if (crowd <= -1.5) tags.push({ k: 'crowd', t: '🙋 친구들이 많이 팔았어요 ↓' });
+    if (Math.abs(crowd) >= 1.5) crowded = true;
     m.lastCrowd = crowd;
     m.price = to;
     m.history.push(to);
@@ -734,7 +788,7 @@ function closeMarket(room) {
       room.bubble[c.id] = { day: room.day, tries: 0, start: h[h.length - 4], rise: Math.round((to / h[h.length - 4] - 1) * 100), holders: players.filter((p) => (p.hold[c.id] || 0) > 0).map((p) => p.pid) };
       bubbleState = 'new';
     }
-    changes.push({ co: c.id, from, to, pct: r1(realPct), yclose: m.yclose, gap: m.gap, dayPct: r1(dayPct), flash: m.flash || undefined, limit, crowd: Math.round(crowd * 10) / 10, reasons, preview: isPv || undefined, pricedin: isRv ? pv.prePct : undefined, beat: isRv && pv.beat ? true : undefined, shock: shock ? shock.title : undefined, macro: macro ? Math.round(mEff * 10) / 10 : undefined, bubble: bubbleState });
+    changes.push({ co: c.id, from, to, pct: r1(realPct), yclose: m.yclose, gap: m.gap, dayPct: r1(dayPct), flash: m.flash || undefined, limit, crowd: Math.round(crowd * 10) / 10, reasons, tags, preview: isPv || undefined, pricedin: isRv ? pv.prePct : undefined, beat: isRv && pv.beat ? true : undefined, shock: shock ? shock.title : undefined, macro: macro ? Math.round(mEff * 10) / 10 : undefined, bubble: bubbleState });
   }
   const chg = Object.fromEntries(changes.map((c) => [c.co, c]));
 
@@ -781,6 +835,8 @@ function closeMarket(room) {
     for (const id of COS) p.streak[id] = (p.hold[id] || 0) > 0 ? (p.streak[id] || 0) + 1 : 0;
     r.after = totalOf(room, p);
     r.diff = r.after - r.before;
+    r.bonus = r.quizBonus + (r.mission.ok ? r.mission.reward : 0); // 퀴즈·미션으로 받은 돈
+    r.invDiff = r.diff - r.bonus; // 투자로 번 돈 (주식·이자·배당금 − 소문 확인권)
     r.pct = r.before > 0 ? Math.round((r.diff / r.before) * 1000) / 10 : 0;
     // 주가 변화로만 생긴 수익률 (몰빵 vs 나눠 담기 비교용)
     r.spread = heldCount(p);
@@ -873,16 +929,34 @@ function closeMarket(room) {
       escaped: popped.bub.holders.filter((pid) => { const p = room.players.get(pid); return p && !((p.hold[popped.co] || 0) > 0); }).length,
     };
   }
-  if (!lesson && advM) {
+  const mInfo = macro ? D.MACRO_INFO[macro.macroId] : null;
+  const mData = macro ? advM || D.MACRO.find((x) => x.id === macro.macroId) : null;
+  if (!lesson && macro) {
     lesson = {
-      kind: 'macro', id: advM.id, tag: advM.tag, title: macro.title, why: advM.why, point: advM.point, say: advM.say, rate: macro.rate || null,
-      items: D.COMPANIES.map((c) => ({ co: c.id, risk: c.risk, macro: chg[c.id].macro, pct: chg[c.id].dayPct, why: advM.byWhy?.[c.id] || null })),
+      kind: 'macro', simple: !advM, id: mData.id, topic: (advM && mInfo.adv) || mInfo.topic, flow: mInfo.flow, tag: mData.tag, title: macro.title, why: mData.why, point: mData.point, say: mData.say, rate: macro.rate || null,
+      items: !advM ? [] : D.COMPANIES.map((c) => ({ co: c.id, risk: c.risk, macro: chg[c.id].macro, pct: chg[c.id].dayPct, why: advM.byWhy?.[c.id] || null })),
     };
   }
   if (shockToday) lesson = { kind: 'shock', co: shockToday.co, title: shockToday.title, why: shockToday.why, pct: chg[shockToday.co].pct, spread };
+  // 모두에게 해당하는 설명은 여기에 한 번만. 같은 설명은 처음 두 번만 길게 나와요.
+  const notes = [];
+  const note = (k, t, d, max = 99) => {
+    room.told[k] = (room.told[k] || 0) + 1;
+    if (room.told[k] <= max) notes.push({ k, t, d });
+  };
+  if (macro && lesson?.kind !== 'macro') {
+    note('macro', `🌐 ${macro.title}`, mData.point);
+    for (const c of changes) if (advM?.byWhy?.[c.co]) c.reasons.push(advM.byWhy[c.co]);
+  }
+  if (changes.some((c) => Math.abs(c.gap) >= 0.5)) note('gap', '🌙 밤사이 가격이 달라진 까닭', '뉴스를 먼저 본 사람들이 장이 열리기 전에 미리 사고팔아요. 그래서 아침 가격에는 소식이 벌써 들어가 있어요(선반영).', 2);
+  if (crowded) note('crowd', '🙋 친구들이 몰리면', '많이 사면 오르고, 많이 팔면 내려요. 하지만 몰려서 움직인 만큼은 다음 날 아침 제자리로 돌아와요.', 2);
+  // 이번 판에서 배운 경제 지식 모으기
+  const learnt = !lesson ? null : lesson.kind === 'macro' ? { topic: lesson.topic, say: lesson.say.replace('💬 ', '') } : D.LEARNED[lesson.kind === 'pricedin' && lesson.beat ? 'beat' : lesson.kind];
+  if (learnt && !room.learned.some((x) => x.say === learnt.say)) room.learned.push({ day: room.day, ...learnt });
   room.result = {
     day: room.day,
     changes,
+    notes,
     cpi: cpiNow,
     rumors: news.filter((n) => n.kind === 'rumor').map((n) => ({ co: n.co, title: n.title, isTrue: n.isTrue })),
     dividends: dividends.map((n) => ({ co: n.co, per: n.dividend })),
@@ -890,7 +964,8 @@ function closeMarket(room) {
     missionWins: players.filter((p) => p.dayResult.mission.ok).length,
     up: changes.filter((c) => c.pct > 0).length,
     down: changes.filter((c) => c.pct < 0).length,
-    top: rank.slice(0, 5).map(topRow),
+    top: rank.slice(0, 5).map((r) => topRow(r, room)),
+    beat: beatCount(room, rank),
     spread,
     lesson,
   };
@@ -899,7 +974,10 @@ function closeMarket(room) {
   waitReveal(room);
   broadcastAll(room);
 }
-const topRow = (r) => ({ name: r.p.name, animal: r.p.animal, total: r.total, pct: r.pct, rank: r.rank, stars: r.p.stars });
+// 순위표 한 줄. inv: 투자 수익률(보너스 빼고), bonus: 퀴즈·미션으로 받은 돈
+const topRow = (r, room) => ({ name: r.p.name, animal: r.p.animal, total: r.total, pct: r.pct, rank: r.rank, stars: r.p.stars, inv: invPctOf(room, r.p, r.total), bonus: r.p.bonus || 0 });
+const cpiPctOf = (room) => (room.cpi / D.PRICE_START - 1) * 100;
+const beatCount = (room, rank) => rank.filter((r) => invPctOf(room, r.p, r.total) > cpiPctOf(room)).length; // 지금 물가를 이기는 친구 수
 
 function missionOk(room, p, m) {
   const total = totalOf(room, p);
@@ -939,7 +1017,7 @@ function invPctOf(room, p, total = totalOf(room, p)) {
   return (p.idx * (base > 0 ? total / base : 1) - 1) * 100;
 }
 function inflationOf(room) {
-  return room.settings.mode === 'adv' ? D.INFLATION_BY_RATE[room.rate] ?? D.INFLATION : D.INFLATION;
+  return D.INFLATION_BY_RATE[room.rate] ?? D.INFLATION;
 }
 function cpiState(room) {
   return { start: D.PRICE_START, now: Math.round(room.cpi), pct: Math.round((room.cpi / D.PRICE_START - 1) * 1000) / 10, rate: inflationOf(room), hist: room.cpiHist.map((v) => Math.round(v)) };
@@ -974,11 +1052,12 @@ function finishGame(room) {
   for (const r of rank) if (r.inv > cpiPct && !r.p.badges.includes('cpi')) r.p.badges.push('cpi');
   room.final = {
     cpi: { ...cpiState(room), pct: cpiPct, depositOnly, beat: rank.filter((r) => r.inv > cpiPct).length },
-    podium: rank.slice(0, 3).map(topRow),
+    podium: rank.slice(0, 3).map((r) => topRow(r, room)),
+    learned: room.learned,
     list: rank.map((r) => ({ name: r.p.name, animal: r.p.animal, total: r.total, pct: r.pct, rank: r.rank, tie: r.tie, stars: r.p.stars, inv: r.inv, bonus: r.p.bonus || 0, beat: r.inv > cpiPct })),
     awards,
     played: room.result ? room.result.day : 0, // 장이 끝까지 열린 날 수
-    avgPct: rank.length ? rank.reduce((s, r) => s + r.pct, 0) / rank.length : 0,
+    avgPct: rank.length ? rank.reduce((s, r) => s + r.inv, 0) / rank.length : 0, // 투자 수익률 평균 (보너스 빼고)
     companies: D.COMPANIES.map((c) => ({ co: c.id, from: c.price, to: room.market[c.id].price, pct: ((room.market[c.id].price - c.price) / c.price) * 100 })),
   };
   // 만약에 실험: 첫날 100만 원을 한 회사에 몰빵했다면? 6곳에 똑같이 나눠 담았다면?
@@ -1066,6 +1145,7 @@ function publicState(room) {
     remain: remainMs(room),
     paused: room.paused,
     depositRate: room.rate,
+    rateLog: room.rateLog, // 금리가 바뀐 기록
     cpi: cpiState(room),
     mode: room.settings.mode,
     quizBonus: QUIZ_BONUS,
@@ -1082,7 +1162,7 @@ function publicState(room) {
       };
     }),
     news: t
-      ? t.news.map((n) => ({ id: n.id, kind: n.kind, co: n.co, tag: room.settings.mode === 'adv' && !showTruth && (n.kind === 'company' || n.kind === 'macro') ? 'hidden' : n.tag, title: n.title, body: n.body, think: n.think, dividend: n.dividend || 0, isTrue: showTruth ? n.isTrue : undefined }))
+      ? t.news.map((n) => ({ id: n.id, kind: n.kind, co: n.co, tag: room.settings.mode === 'adv' && !showTruth && (n.kind === 'company' || n.kind === 'macro') ? 'hidden' : n.tag, title: n.title, body: n.body, think: n.think, key: keyTopic(n), rate: n.rate || undefined, dividend: n.dividend || 0, isTrue: showTruth ? n.isTrue : undefined }))
       : [],
     flashes: t ? t.fired : [], // 오늘 나온 장중 속보
     hintCost: R.hintCost,
@@ -1092,7 +1172,8 @@ function publicState(room) {
     playerCount: players.length,
     online: players.filter((p) => p.socketId).length,
     players: players.map((p) => ({ name: p.name, animal: p.animal, online: !!p.socketId })),
-    top: rank.slice(0, 5).map(topRow),
+    top: rank.slice(0, 5).map((r) => topRow(r, room)),
+    beat: beatCount(room, rank),
     result: room.result,
     final: room.final,
     badges: D.BADGES,
@@ -1112,6 +1193,7 @@ function meState(room, p) {
     total: me ? me.total : totalOf(room, p),
     pct: me ? me.pct : 0,
     bonus: p.bonus || 0,
+    invWon: (me ? me.total : totalOf(room, p)) - room.settings.startCash - (p.bonus || 0), // 투자로 번 돈
     invPct: invPctOf(room, p, me ? me.total : totalOf(room, p)),
     rank: me ? me.rank : 0,
     tie: !!me?.tie,

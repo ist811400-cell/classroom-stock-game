@@ -75,6 +75,10 @@ window.T = (() => {
     if (!s) s = '0';
     return `${neg ? '−' : ''}${s}원`;
   }
+  // +3만 2,000원 / −5,000원 처럼 (투자로 번 돈, 보너스)
+  const signedWon = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${wonKo(Math.abs(Math.round(n)))}`;
+  // 흐름 그림: 금리 ↑ → 예금 인기 → …
+  const flowSteps = (steps) => el('ol', { class: 'flow' }, steps.map((t, i) => el('li', { class: i === steps.length - 1 ? 'end' : '', text: t })));
   // 공동 등수까지 읽기 쉽게
   const rankText = (rank, tie) => `${tie ? '공동 ' : ''}${rank}등`;
   // 회사 카드에 붙이는 뉴스 표시. 심화 모드에서는 좋은지 나쁜지 알려 주지 않아요.
@@ -172,10 +176,10 @@ window.T = (() => {
     floatText(text, r.left + r.width / 2, r.top + r.height / 3, cls);
   }
   // 동전(Icons8 움직이는 아이콘)이 쏟아짐
-  function coinRain(n = 14, src = '/img/fx/coins.gif') {
+  function coinRain(n = 14) {
     const l = fxLayer();
     for (let i = 0; i < n; i++) {
-      const c = img(src, 'coinfall');
+      const c = el('i', { class: 'coinfall', text: '₩' });
       c.style.left = `${Math.random() * 100}vw`;
       c.style.animationDelay = `${Math.random() * 0.8}s`;
       c.style.animationDuration = `${1.6 + Math.random() * 1.2}s`;
@@ -250,5 +254,5 @@ window.T = (() => {
     setTimeout(() => box.remove(), 3400);
   }
 
-  return { el, $, icon, hydrateIcons, img, avatar, logo, ANIMAL_NAMES, toast, store, num, won, wonKo, signed, pct, dir, arrow, rankText, newsMarks, countUp, spark, floatText, floatAt, coinRain, confetti, flash, shake, bump, badgePop };
+  return { el, $, icon, hydrateIcons, img, avatar, logo, ANIMAL_NAMES, toast, store, num, won, wonKo, signed, pct, dir, arrow, rankText, signedWon, flowSteps, newsMarks, countUp, spark, floatText, floatAt, coinRain, confetti, flash, shake, bump, badgePop };
 })();

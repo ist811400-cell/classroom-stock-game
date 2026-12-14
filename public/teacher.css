@@ -467,3 +467,49 @@ body.teacher { height: 100%; background: #0a1230; display: grid; place-items: ce
 @container (max-width: 34rem) { .ph { justify-content: center; } .ph small, .ph .pic { display: none; } }
 /* 거래가 있을 때마다 목록 전체가 깜빡이지 않게, 맨 위 새 소식만 움직여요 */
 .tf:not(:first-child) { animation: none; }
+
+/* ── 경제 전광판 (금리·물가) ── */
+.econ2 { position: absolute; z-index: 5; left: 50%; top: .6rem; transform: translateX(-50%); display: flex; gap: .6rem; }
+.econ2[hidden] { display: none; }
+.econ2 > div { background: #101a33; color: #fff; border: .24rem solid var(--ink); border-radius: 1rem; box-shadow: 0 .35rem 0 var(--ink), inset 0 0 0 .12rem rgba(255,255,255,.18); padding: .35rem 1.1rem .45rem; text-align: center; white-space: nowrap; }
+.econ2 small { display: block; font-size: 1.25rem; opacity: .92; } .econ2 b { font-weight: 400; font-size: 2rem; line-height: 1.1; font-variant-numeric: tabular-nums; } .econ2 em { font-style: normal; color: var(--gold); }
+.econ2 .hot { background: var(--gold); color: var(--ink); animation: hot2 .9s ease-in-out infinite alternate; } .econ2 .hot em { color: #b3202a; font-size: 2.4rem; }
+@keyframes hot2 { to { transform: scale(1.05); box-shadow: 0 .35rem 0 var(--ink), 0 0 1.6rem .5rem rgba(255,194,51,.75); } }
+#leftChip { max-width: 27rem; }
+
+/* ── 중요한 경제 사건 ── */
+.evcard.key .face { border-color: var(--ink); box-shadow: 0 0 0 .6rem var(--gold), 0 1.2rem 0 .3rem var(--ink), 0 0 5rem 1rem rgba(255,194,51,.65); }
+.evcard.key .back { background: radial-gradient(#fff3cf, #ffc233); }
+.keyback span { color: var(--ink); font-size: 2.4rem; } .keyback b { font-size: 6rem !important; color: var(--ink); } .keyback img { width: 11rem; height: 11rem; animation: shake .6s .3s 2; }
+.ribs { display: flex; gap: .6rem; flex-wrap: wrap; } .rib.keyr { background: linear-gradient(#ffd95e, #ffb81f); color: var(--ink); font-size: 1.6rem; }
+.evcard.key .evt { font-size: 3.3rem; } .evcard.key .evx { font-size: 1.75rem; line-height: 1.4; }
+.evrate { align-self: flex-start; display: flex; align-items: center; gap: 1.2rem; background: #101a33; color: #fff; border: .22rem solid var(--ink); border-radius: 1rem; padding: .3rem 1.4rem; } .evrate small { font-size: 1.4rem; } .evrate b { font-weight: 400; font-size: 3rem; line-height: 1.1; } .evrate em { font-style: normal; color: var(--gold); }
+.lessonp { box-shadow: 0 0 0 .6rem var(--gold), 0 1.2rem 0 .3rem var(--ink); }
+.keyrib2 { background: linear-gradient(#ffd95e, #ffb81f); border: .2rem solid var(--ink); border-radius: 99px; padding: .1rem 1.1rem; font-size: 1.6rem; white-space: nowrap; }
+.lessonp .lsay { background: #fff; border: .25rem solid var(--ink); border-radius: 1.1rem; box-shadow: 0 .3rem 0 var(--ink); padding: .4rem 1rem; }
+.flow { gap: .5rem 2rem; margin: 0; } .flow li { flex: 1 1 8rem; font-size: 1.35rem; border-width: .2rem; border-radius: 1rem; padding: .6rem .4rem; } .flow li + li::before { left: -1.75rem; font-size: 1.4rem; }
+.lleft .flow { display: grid; grid-template-columns: 1fr; gap: 1.3rem; } .lleft .flow li { padding: .3rem; } .lleft .flow li + li::before { content: '▼'; left: 50%; top: -1.45rem; transform: translateX(-50%); font-size: 1rem; }
+.lessonp.simple .lright { justify-content: center; gap: 1.4rem; } .lessonp.simple .flow { flex-wrap: nowrap; } .lessonp.simple .flow li { font-size: 1.6rem; min-height: 7rem; } .lessonp.simple .lt { font-size: 2.6rem; } .lessonp.simple .lmwhy { font-size: 1.7rem; } .lessonp.simple .lrate span { font-size: 4rem; }
+
+/* ── 결과 요약: 이름표 ── */
+.wy .wtags { grid-column: 2 / -1; margin: .1rem 0 0; gap: .35rem; } .wt { font-size: 1.1rem; padding: 0 .7rem; }
+.wy.q { padding: .3rem .9rem; } .wy.q b { font-size: 1.4rem; } .wy.q img { width: 2.6rem; height: 2.6rem; }
+.note { border-radius: 1rem; padding: .5rem 1rem; margin: 0; font-size: 1.3rem; } .note b { font-size: 1.45rem; }
+.quiet-h { margin: .4rem 0 0; font-size: 1.2rem; } .quiet-h b { font-size: 1.4rem; margin-right: .4rem; }
+
+/* ── 순위: 전 재산 / 투자 수익률 ── */
+.mini-top .tm { text-align: right; white-space: nowrap; } .mini-top .tm b { display: inline; flex: none; font-size: 1.1rem; } .mini-top .tm small { font-size: .95rem; margin-left: .4rem; } .tm em { font-style: normal; }
+.big-top .tm { text-align: right; line-height: 1.15; } .big-top .tm b { display: block; font-size: 1.45rem; } .big-top .tm small { font-size: 1.15rem; }
+.beatline { margin: .5rem 0 0; background: #fff3cf; border-radius: .8rem; padding: .35rem .8rem; font-size: 1.3rem; text-align: center; } .beatline b { font-weight: 400; font-size: 1.6rem; color: var(--good); }
+.fp .tot em { font-style: normal; }
+
+/* 결과판이 TV 한 화면에 들어오게 */
+.summary { height: 53.5rem; padding: 1.1rem 1.8rem; gap: .6rem 1.2rem; } .sumside { gap: .6rem; min-height: 0; } .mvpbox { padding: .45rem .7rem; } .mvpbox .kings { margin-top: .1rem; } .mvpbox .kings .k1 img.av { width: 3.4rem; height: 3.4rem; }
+.big-top li { padding: .1rem .4rem; } .beatline { margin-top: .3rem; padding: .2rem .8rem; }
+.quiet2 { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; } .quiet2 .wy { column-gap: .5rem; padding-right: .5rem; } .quiet2 .wpath { grid-column: 2 / -1; margin: 0; font-size: 1.05rem; line-height: 1.2; } .quiet2 .wy .chg { font-size: 1.2rem; }
+
+/* ── 우리가 배운 경제 지식 ── */
+.learnp { width: 92rem; max-height: 54rem; overflow: auto; display: grid; grid-template-columns: 1.6fr 1fr; gap: 1rem 1.4rem; align-content: start; } .learnp h2, .learnp .ovbtns { grid-column: 1 / -1; margin: 0; }
+.lk { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; align-content: start; }
+.lk li { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .1rem .8rem; background: linear-gradient(#fffdf3, #ffefbd); border: .2rem solid var(--ink); border-left: 1rem solid var(--gold); border-radius: 1rem; padding: .5rem 1rem; animation: rise .5s both; } .lk b { font-weight: 400; font-size: 1.8rem; } .lk small { font-size: 1.2rem; background: #fff; border: .14rem solid var(--ink); border-radius: 99px; padding: .05rem .7rem; } .lk span { grid-column: 1 / -1; font-size: 1.5rem; line-height: 1.35; }
+.lask { background: #fff; border: .2rem dashed var(--ink); border-radius: 1rem; padding: .8rem 1.1rem; align-self: start; } .lask b { font-weight: 400; font-size: 1.8rem; } .lask ul { margin: .4rem 0 0; padding-left: 1.4rem; font-size: 1.5rem; line-height: 1.4; } .lask li { margin-top: .5rem; }
