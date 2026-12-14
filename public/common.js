@@ -79,6 +79,28 @@ window.T = (() => {
   const signedWon = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${wonKo(Math.abs(Math.round(n)))}`;
   // 흐름 그림: 금리 ↑ → 예금 인기 → …
   const flowSteps = (steps) => el('ol', { class: 'flow' }, steps.map((t, i) => el('li', { class: i === steps.length - 1 ? 'end' : '', text: t })));
+  // 심화 모드 경제 시계. clock = { i: 지금 칸, moved: 오늘 움직였나, cells }
+  // 한 줄 띠 (전광판·지갑)
+  const clockStrip = (clock) => {
+    const prev = clock.moved ? clock.log.at(-2)?.i : -1;
+    return el('ol', { class: 'cstrip', 'aria-label': `경제 시계: 지금은 ${clock.cells[clock.i].name}` }, clock.cells.map((x, i) => el('li', { class: i === clock.i ? 'on' : i === prev ? 'cprev' : '' }, el('i', { text: x.icon }), el('span', { text: x.short }))));
+  };
+  // 동그란 시계 (뉴스·개념 카드)
+  const clockRing = (clock) => {
+    const n = clock.cells.length;
+    const at = (k, r) => { const a = (k / n) * 2 * Math.PI - Math.PI / 2; return { left: `${50 + r * Math.cos(a)}%`, top: `${50 + r * Math.sin(a)}%` }; };
+    const now = clock.cells[clock.i];
+    return el('div', { class: 'cring', role: 'img', 'aria-label': `경제 시계: ${clock.cells.map((x) => x.short).join(' 다음 ')} 순서로 돌아요. 지금은 ${now.name}` },
+      clock.cells.map((x, i) => el('div', { class: `cnode${i === clock.i ? ' on' : ''}`, style: at(i, 39) }, el('i', { text: x.icon }), el('span', { text: x.short }))),
+      clock.cells.map((x, i) => el('b', { class: 'carrow', style: { ...at(i + 0.5, 39), transform: `translate(-50%, -50%) rotate(${((i + 0.5) / n) * 360}deg)` }, text: '➜' })),
+      el('div', { class: 'cmid' }, el('small', { text: '지금은' }), el('b', { text: now.name }))
+    );
+  };
+  // 금리·물가 속도가 바뀐 만큼
+  const econSigns = (x, cls) => [
+    x.rate ? el('div', { class: cls }, el('small', { text: '🏦 금리 (예금 이자) 하루' }), el('b', {}, `${x.rate.from}% → `, el('em', { class: x.rate.to > x.rate.from ? 'up' : 'down', text: `${x.rate.to}%` }))) : null,
+    x.infl ? el('div', { class: cls }, el('small', { text: '🍜 물가 상승 하루' }), el('b', {}, `${x.infl.from}% → `, el('em', { class: x.infl.to > x.infl.from ? 'up' : 'down', text: `${x.infl.to}%` }))) : null,
+  ];
   // 공동 등수까지 읽기 쉽게
   const rankText = (rank, tie) => `${tie ? '공동 ' : ''}${rank}등`;
   // 회사 카드에 붙이는 뉴스 표시. 심화 모드에서는 좋은지 나쁜지 알려 주지 않아요.
@@ -254,5 +276,5 @@ window.T = (() => {
     setTimeout(() => box.remove(), 3400);
   }
 
-  return { el, $, icon, hydrateIcons, img, avatar, logo, ANIMAL_NAMES, toast, store, num, won, wonKo, signed, pct, dir, arrow, rankText, signedWon, flowSteps, newsMarks, countUp, spark, floatText, floatAt, coinRain, confetti, flash, shake, bump, badgePop };
+  return { el, $, icon, hydrateIcons, img, avatar, logo, ANIMAL_NAMES, toast, store, num, won, wonKo, signed, pct, dir, arrow, rankText, signedWon, flowSteps, clockStrip, clockRing, econSigns, newsMarks, countUp, spark, floatText, floatAt, coinRain, confetti, flash, shake, bump, badgePop };
 })();

@@ -513,3 +513,20 @@ body.teacher { height: 100%; background: #0a1230; display: grid; place-items: ce
 .lk { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; align-content: start; }
 .lk li { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .1rem .8rem; background: linear-gradient(#fffdf3, #ffefbd); border: .2rem solid var(--ink); border-left: 1rem solid var(--gold); border-radius: 1rem; padding: .5rem 1rem; animation: rise .5s both; } .lk b { font-weight: 400; font-size: 1.8rem; } .lk small { font-size: 1.2rem; background: #fff; border: .14rem solid var(--ink); border-radius: 99px; padding: .05rem .7rem; } .lk span { grid-column: 1 / -1; font-size: 1.5rem; line-height: 1.35; }
 .lask { background: #fff; border: .2rem dashed var(--ink); border-radius: 1rem; padding: .8rem 1.1rem; align-self: start; } .lask b { font-weight: 400; font-size: 1.8rem; } .lask ul { margin: .4rem 0 0; padding-left: 1.4rem; font-size: 1.5rem; line-height: 1.4; } .lask li { margin-top: .5rem; }
+
+/* ── 심화 모드 경제 시계 (TV) ── */
+.cstrip { gap: 1.5rem; } .cstrip li { border-width: .16rem; border-radius: .7rem; padding: .05rem .35rem; display: flex; align-items: center; gap: .25rem; justify-content: center; }
+.cstrip li + li::before { left: -1.35rem; font-size: .95rem; } .cstrip i { font-size: 1.35rem; } .cstrip span { font-size: 1.3rem; }
+.clockbar { position: absolute; z-index: 5; left: 50%; bottom: .3rem; transform: translateX(-50%); font: inherit; display: flex; align-items: center; gap: 1rem; background: #101a33; color: #fff; border: .2rem solid var(--ink); border-radius: 1rem; padding: .1rem .7rem .1rem 1rem; cursor: pointer; white-space: nowrap; }
+.clockbar[hidden] { display: none; } .clockbar .ct { font-size: 1.4rem; color: var(--gold); } .clockbar.moved { border-color: var(--gold); } .clockbar.moved .on { animation: hot2 .9s ease-in-out infinite alternate; }
+.cring { width: 24rem; max-width: 100%; margin: 0 auto; font-size: 1.35rem; } .cnode { border-width: .24rem; } .cnode.on { box-shadow: 0 0 0 .3rem #fff, 0 0 0 .55rem var(--ink); }
+.art .cring { width: 92%; font-size: 1.25rem; }
+.evrates { display: flex; flex-wrap: wrap; gap: .6rem; }
+.lleft .cstrip { gap: 1.1rem; } .lleft .cstrip li { flex-direction: column; gap: 0; } .lleft .cstrip li + li::before { left: -1rem; } .lleft .cstrip span { font-size: 1.1rem; }
+.clockp { width: 88rem; display: grid; grid-template-columns: auto 1fr; gap: 1rem 2.5rem; align-items: center; } .clockp h2, .clockp .ovbtns { grid-column: 1 / -1; margin: 0; }
+.clockp .cring { width: 33rem; font-size: 1.9rem; }
+.cwhy { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; } .cwhy li { display: flex; align-items: center; gap: .8rem; background: #fff; border: .2rem solid var(--ink); border-radius: 1rem; padding: .5rem 1rem; font-size: 1.7rem; } .cwhy i { font-style: normal; font-size: 2rem; } .cwhy li.on { background: var(--gold); }
+.cdays { margin-top: 1.2rem; font-size: 1.5rem; } .cdays b { font-weight: 400; } .cdays ul { list-style: none; margin: .3rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; } .cdays li { background: #f3efe6; border-radius: .8rem; padding: .25rem .8rem; } .cdays small { opacity: .7; margin-right: .4rem; }
+.lrates { display: flex; gap: .6rem; } .lrates .lrate { flex: 1; padding: .3rem .8rem; } .lrates small { white-space: nowrap; font-size: 1.1rem; } .lrates b { font-weight: 400; font-size: 1.9rem; } .lrates em { font-style: normal; }
+.lleft.macro .flow { gap: 1.1rem; } .lleft.macro .flow li { padding: .15rem .3rem; } .lleft.macro .flow li + li::before { top: -1.2rem; }
+.lk:has(li:nth-child(6)) { gap: .45rem; } .lk:has(li:nth-child(6)) li { padding: .2rem 1rem; } .lk:has(li:nth-child(6)) b { font-size: 1.6rem; } .lk:has(li:nth-child(6)) span { font-size: 1.35rem; line-height: 1.25; }

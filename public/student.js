@@ -191,7 +191,7 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   const keyName = (n) => `${n.kind === 'macro' ? '중요한 경제 사건' : '중요한 소식'} · ${n.key}`;
-  const rateSign = (r) => el('div', { class: 'ratesign' }, el('small', { text: '🏦 금리 (예금 이자) 하루' }), el('b', {}, `${r.from}% → `, el('em', { class: r.to > r.from ? 'up' : 'down', text: `${r.to}%` })));
+  const signs = (x) => T.econSigns(x, 'ratesign');
   function showKeyNews(n) {
     const pop = $('#flashPop');
     const close = () => { pop.hidden = true; };
@@ -199,7 +199,7 @@
     pop.replaceChildren(
       el('div', { class: 'fp-h' }, el('b', { text: `⭐ ${keyName(n)}` }), el('button', { type: 'button', class: 'iconbtn', 'aria-label': '닫기', onclick: close }, icon('x'))),
       el('div', { class: 'fp-b' }, n.co ? logo(n.co, 'clogo') : img('/img/fx/megaphone.png', 'clogo'), el('div', {}, el('b', { text: n.title }), el('p', { text: n.think }))),
-      n.rate ? rateSign(n.rate) : ''
+      ...signs(n).filter(Boolean)
     );
     pop.hidden = false;
     clearTimeout(flashTimer);
@@ -388,6 +388,8 @@
     if (cnt) cnt.textContent = `지금 ${S.playerCount}명 입장`;
     const ml = $('#modeLine');
     if (ml) ml.hidden = S.mode !== 'adv';
+    const gt = $('#goalText');
+    if (gt) gt.textContent = goalText();
   }
 
   // ── 게임 방법 ──
@@ -413,9 +415,9 @@
     let k;
     let parts;
     if (S.phase === 'lobby') {
-      k = `l|${c.rate}`;
+      k = `l|${c.plan.text}`;
       bar.className = 'duel';
-      parts = [el('p', { class: 'duel-h' }, el('b', { text: '🎯 목표: 물가 이기기!' })), el('small', { class: 'duel-n', text: `라면 1,000원이 매일 ${c.rate}%씩 올라요. 투자로 이것보다 더 불려야 해요.` })];
+      parts = [el('p', { class: 'duel-h' }, el('b', { text: '🎯 목표: 물가 이기기!' })), el('small', { class: 'duel-n', text: `라면 1,000원이 매일 ${c.plan.text}씩 올라요. 투자로 이것보다 더 불려야 해요.` })];
     } else {
       const gap = ME.invPct - c.pct;
       const tie = Math.abs(gap) < 0.05;
@@ -441,15 +443,17 @@
     const box = $('#econ');
     const last = S.rateLog.at(-1);
     const hot = last && last.day === S.day && S.phase !== 'final';
-    const k = `${S.depositRate}|${S.cpi.rate}|${hot}`;
+    const k = `${S.depositRate}|${S.cpi.rate}|${hot}|${S.clock?.i}|${S.clock?.moved}|${S.cpi.plan.text}|${S.phase === 'lobby'}`;
     if (box.dataset.k === k) return;
     box.dataset.k = k;
     const up = last && last.to > last.from;
     box.replaceChildren(
       el('span', { class: `rate${hot ? ' hot' : ''}` }, el('small', { text: hot ? `🏦 금리가 ${up ? '올랐어요' : '내렸어요'}!` : '🏦 금리 (예금 이자)' }), el('b', {}, hot ? `${last.from}% → ` : '하루 ', el('em', { class: hot ? (up ? 'up' : 'down') : '', text: `${S.depositRate}%` }))),
-      el('span', {}, el('small', { text: '🍜 물가 상승' }), el('b', {}, '하루 ', el('em', { text: `${S.cpi.rate}%` })))
+      el('span', {}, el('small', { text: '🍜 물가 상승' }), el('b', {}, '하루 ', el('em', { text: S.phase === 'lobby' ? S.cpi.plan.text : `${S.cpi.rate}%` })))
     );
+    if (S.clock) box.append(el('div', { class: `eclock${S.clock.moved ? ' moved' : ''}` }, el('small', {}, '🕐 경제 시계 ', el('b', { text: S.clock.cells[S.clock.i].name })), T.clockStrip(S.clock)));
   }
+  const goalText = () => `라면 한 봉지 1,000원이 매일 ${S.cpi?.plan.text ?? '1.3%'}씩 올라요. 예금 이자보다 빨라서 예금만으로는 못 이겨요. 게임이 끝났을 때 투자 수익률(퀴즈·미션 보너스 빼고)이 물가 상승률보다 높으면 성공!`;
   function rulesCard() {
     const step = (ic, t, d) => el('div', { class: 'rstep' }, img(ic, 'rimg'), el('div', {}, el('b', { text: t }), el('span', { text: d })));
     return el(
@@ -462,8 +466,8 @@
       step('/img/fx/coins.gif', '③ 장 마감', '뉴스와 친구들의 사고팔기에 따라 주가가 바뀌어요. 많이 사면 오르고, 많이 팔면 내려요. 결과는 TV 발표가 끝나면 나와요.'),
       step('/img/fx/gift.png', '④ 보너스', `퀴즈를 맞히면 2만 원, 미션을 성공하면 3만 원! 예금은 매일 ${S.depositRate}% 이자가 붙어요.`),
       step('/img/fx/crown.png', '⭐ 오늘의 투자왕', `하루 수익률 1·2·3등은 별 3·2·1개! 그리고 ${S.boostDay}일째부터 순위가 아래쪽이면 🔥 역전 찬스로 보너스가 2배예요.`),
-      el('div', { class: 'goalline' }, el('b', { text: '🎯 투자 성공 기준: 물가를 이겨라!' }), el('span', { text: `라면 한 봉지 1,000원이 매일 ${S.cpi?.rate ?? 1.3}%씩 올라요. 예금 이자(${S.depositRate}%)보다 빨라서 예금만으로는 못 이겨요. 게임이 끝났을 때 투자 수익률(퀴즈·미션 보너스 빼고)이 물가 상승률보다 높으면 성공!` })),
-      el('div', { id: 'modeLine', class: 'modeline', hidden: S.mode !== 'adv' }, el('b', { text: '🌦️ 심화 모드' }), el('span', { text: '① 뉴스에 좋은/나쁜 표시가 없어요. 직접 판단해요! ② 금리·경기 같은 경제 뉴스는 위험도(●)에 따라 회사마다 다르게 움직이고, 금리가 오르면 예금 이자도 올라요. ③ 다 같이 한 회사만 계속 사면 거품이 생겨서 갑자기 꺼질 수 있어요!' })),
+      el('div', { class: 'goalline' }, el('b', { text: '🎯 투자 성공 기준: 물가를 이겨라!' }), el('span', { id: 'goalText', text: goalText() })),
+      el('div', { id: 'modeLine', class: 'modeline', hidden: S.mode !== 'adv' }, el('b', { text: '🌦️ 심화 모드' }), el('span', { text: '① 뉴스에 좋은/나쁜 표시가 없어요. 직접 판단해요! ② 🕐 경제 시계가 하루 한 칸까지 돌아요(경기 ↑ → 물가 ↑ → 금리 ↑ → 경기 ↓ → 금리 ↓). 칸마다 예금 이자와 물가 속도가 달라지고, 위험도(●)가 높은 회사일수록 크게 움직여요. ③ 다 같이 한 회사만 계속 사면 거품이 생겨서 갑자기 꺼질 수 있어요!' })),
       el('p', { class: 'colornote' }, el('span', { class: 'up' }, '▲ 빨강 = 올랐어요'), el('span', { class: 'down' }, '▼ 파랑 = 내렸어요')),
       el('p', { id: 'playerCount', class: 'muted center' })
     );
@@ -475,7 +479,7 @@
     const box = el('section', { class: `newsbox${compact ? ' compact' : ''}` }, el('h3', { class: 'sec-h' }, img('/img/fx/news.png', 'hico'), `오늘의 뉴스`, el('small', { text: compact ? '다시 보기' : '꼭 읽어 봐요' })));
     for (const n of S.news) {
       const co = n.co ? coOf(n.co) : null;
-      const [tagName, tagCls] = n.kind === 'macro' ? ['경제 뉴스 (모든 회사)', 'macro'] : n.kind === 'preview' ? ['예고 · 발표는 내일', 'preview'] : n.kind === 'reveal' ? ['발표 · 어제 예고된 소식', 'reveal'] : TAG[n.tag];
+      const [tagName, tagCls] = n.kind === 'clock' ? ['오늘의 경제', 'macro'] : n.kind === 'macro' ? ['경제 뉴스 (모든 회사)', 'macro'] : n.kind === 'preview' ? ['예고 · 발표는 내일', 'preview'] : n.kind === 'reveal' ? ['발표 · 어제 예고된 소식', 'reveal'] : TAG[n.tag];
       box.append(
         el(
           'article',
@@ -483,7 +487,8 @@
           n.key ? el('div', { class: 'keyrib' }, `⭐ ${keyName(n)}`) : null,
           el('div', { class: 'n-top' }, co ? logo(co.id, 'nlogo') : img('/img/fx/megaphone.png', 'nlogo'), el('span', { class: `ntag ${tagCls}`, text: tagName }), co ? el('small', { text: co.name }) : null),
           el('h4', { text: n.title }),
-          n.rate ? rateSign(n.rate) : null,
+          ...signs(n),
+          n.kind === 'clock' && !compact ? T.clockRing(S.clock) : null,
           compact ? null : el('p', { text: n.body }),
           n.dividend ? el('p', { class: 'div' }, icon('gift'), `장이 끝날 때 이 주식을 가지고 있으면 1주당 ${won(n.dividend)}을 받아요!`) : null,
           compact ? null : el('p', { class: 'think' }, icon('lightbulb'), n.think),
@@ -791,7 +796,8 @@
       box.append(
         el('h3', {}, img('/img/fx/bulb.gif', 'hico'), `오늘의 주식 개념: ${L.topic}`),
         el('p', { class: 'lead' }, L.tag === 'good' ? '📈 ' : '📉 ', el('b', { text: L.title })),
-        L.rate ? rateSign(L.rate) : null,
+        L.clock ? T.clockRing(S.clock) : null,
+        ...signs(L),
         T.flowSteps(L.flow),
         L.simple ? null : el('small', { class: 'muted', text: '경제 뉴스 때문에 움직인 만큼 (위에서부터 위험도 낮은 순)' }),
         L.simple ? null : el(

@@ -251,6 +251,8 @@ function resetGame(room) {
   room.final = null;
   room.plan = null; // 예고 뉴스(선반영)·깜짝 속보·경제 뉴스 날짜
   room.rate = D.DEPOSIT_RATE; // 예금 이자(금리). 금리 뉴스가 나오면 바뀌어요
+  room.infl = D.INFLATION; // 하루 물가 상승률(%)
+  room.clock = null; // 심화 모드 경제 시계 { i: 지금 칸, log: [{ day, i }] }
   room.rateLog = []; // 금리가 바뀐 기록 { day, from, to }
   room.learned = []; // 이번 판에서 배운 경제 지식 { day, topic, say }
   room.told = {}; // 길게 설명해 준 횟수 (같은 설명을 날마다 되풀이하지 않게)
@@ -351,40 +353,47 @@ function makePlan(room) {
   const shock = pick(D.SHOCKS.filter((x) => x.co !== pv.co));
   // 10번 중 3번쯤은 발표가 '기대 이상'이라 발표 날에도 올라요 (예고 다음 날은 무조건 판다는 공식이 생기지 않게)
   const beat = Math.random() < 0.3;
-  return { preview: { ...pv, beat, rv: beat ? pv.surprise : pv.reveal, day: previewDay, prePct: 0 }, shock: shockDay ? { ...shock, day: shockDay } : null, preHolders: [], macro: room.settings.mode === 'adv' ? planMacro(days, previewDay + 1, shockDay) : {} };
+  return { preview: { ...pv, beat, rv: beat ? pv.surprise : pv.reveal, day: previewDay, prePct: 0 }, shock: shockDay ? { ...shock, day: shockDay } : null, preHolders: [], ...(room.settings.mode === 'adv' ? planClock(days, previewDay + 1, shockDay) : { macro: {} }) };
 }
-// 심화 모드: 2~3일에 한 번 경제 뉴스. 발표 날·깜짝 속보 날·첫날은 피해요.
-// 처음 두 개는 '나쁜 경제(침체·금리 인상)' 하나와 '좋은 경제(회복·금리 인하·외국인)' 하나라서,
-// 위험한 주식이 나쁠 때 크게 떨어지고 좋을 때 크게 오르는 모습을 둘 다 보게 돼요. 순서와 종류는 매번 달라요.
-function planMacro(days, revealDay, shockDay) {
+// 심화 모드: 경제 시계. 발표 날·첫날(7일 이상이면 깜짝 속보 날도)을 빼고 하루에 한 칸씩 움직여요.
+// 첫 칸은 매번 다르고, 가끔 하루 쉬면서 다른 경제 뉴스(독감·기름값 등)가 나와요. 그래서 다음 날을 외워서 맞힐 수 없어요.
+// 좋은 칸(경기 ↑·금리 ↓)과 나머지 칸을 둘 다 겪게 첫 칸을 골라요.
+function planClock(days, revealDay, shockDay) {
+  const C = D.CLOCK;
   const cand = [];
-  for (let d = 2; d <= days; d++) if (d !== revealDay && d !== shockDay) cand.push(d);
-  const n = Math.min(cand.length, Math.max(1, Math.round(days / 2.5)));
-  const daysPicked = [...new Set(Array.from({ length: n }, (_, k) => cand[Math.min(cand.length - 1, Math.floor(((k + 0.5) * cand.length) / n))]))];
-  const bad = pick(['recession', 'rate_up']);
-  const good = pick(['boom', 'rate_down', 'foreign']);
-  const pair = shuffled([bad, good]);
-  const rest = shuffled(D.ADV_MACRO.map((m) => m.id).filter((id) => !pair.includes(id)));
-  const order = [...pair, ...rest];
-  return Object.fromEntries(daysPicked.map((d, i) => [d, order[i]]));
+  for (let d = 2; d <= days; d++) if (d !== revealDay && !(days >= 7 && d === shockDay)) cand.push(d);
+  const stays = cand.length >= 4 ? crypto.randomInt(0, 2) + (cand.length >= 6 ? 1 : 0) : 0;
+  const stayDays = new Set(shuffled(cand).slice(0, stays));
+  const path = (start) => Array.from({ length: cand.length - stays }, (_, k) => C[(start + k + 1) % C.length].id);
+  const good = (id) => id === 'boom' || id === 'rate_down';
+  const all = C.map((_, i) => i);
+  const both = all.filter((i) => path(i).some(good) && !path(i).every(good));
+  const start = pick(both.length ? both : all);
+  const others = shuffled(D.ADV_MACRO.map((m) => m.id).filter((id) => !C.some((c) => c.id === id)));
+  const steps = path(start);
+  return { clockStart: start, macro: Object.fromEntries(cand.map((d) => [d, stayDays.has(d) ? others.pop() : steps.shift()])) };
 }
 const isPreviewDay = (room) => room.plan && room.day === room.plan.preview.day;
 const isRevealDay = (room) => room.plan && room.day === room.plan.preview.day + 1;
 const isShockDay = (room) => room.plan && room.plan.shock && room.day === room.plan.shock.day;
 
-// 금리 뉴스: 예금 이자가 바로 바뀌고, 물가 속도도 함께 바뀌어요
-function changeRate(room, m) {
-  if (!m.rate) return null;
-  const from = room.rate;
-  const to = m.rate > 0 ? Math.min(3, from + 1) : from > 1 ? from - 1 : 0.5;
-  if (to === from) return null;
-  room.rate = to;
-  room.rateLog.push({ day: room.day, from, to });
-  return { from, to };
+// 예금 이자와 물가 속도를 바꾸고, 바뀐 것만 알려 줘요 { rate: {from,to}|null, infl: {from,to}|null }
+function setEcon(room, { rate, infl }) {
+  const out = { rate: rate === room.rate ? null : { from: room.rate, to: rate }, infl: infl === room.infl ? null : { from: room.infl, to: infl } };
+  room.rate = rate;
+  room.infl = infl;
+  if (out.rate) room.rateLog.push({ day: room.day, ...out.rate });
+  return out;
 }
-const rateText = (r) => (r ? ` 든든은행 예금 이자도 하루 ${r.from}% → ${r.to}%로 ${r.to > r.from ? '올라요' : '내려요'}! (${r.to > r.from ? '물가가 빨리 오르고 있어서 금리를 올렸어요' : '경기가 힘들어서 금리를 내렸어요'}. 이제 물가는 하루 ${D.INFLATION_BY_RATE[r.to]}%씩 올라요.)` : '');
+// 경제 시계를 i번째 칸으로 (첫날은 시작 칸)
+function moveClock(room, i) {
+  const from = room.clock ? room.clock.i : null;
+  room.clock = { i, log: [...(room.clock?.log || []), { day: room.day, i }] };
+  return { from, to: i, ...setEcon(room, D.CLOCK[i]) };
+}
+const rateText = ({ rate }) => (rate ? ` 든든은행 예금 이자도 함께 ${rate.to > rate.from ? '올라요' : '내려요'}.` : '');
 // 중요한 경제 지식이 담긴 사건인지, 그렇다면 주제가 무엇인지 (방향은 알려 주지 않아요)
-const KEY_TOPIC = { preview: '예고된 소식', reveal: '예고의 결과', bubble: '거품' };
+const KEY_TOPIC = { clock: '경제 시계', preview: '예고된 소식', reveal: '예고의 결과', bubble: '거품' };
 const keyTopic = (n) => (n.kind === 'macro' ? D.MACRO_INFO[n.macroId]?.topic : KEY_TOPIC[n.kind]) || null;
 
 function pickNews(room) {
@@ -428,11 +437,12 @@ function pickNews(room) {
   const taken = new Set([...news.map((n) => n.co), ...avoid]);
   const advId = room.plan?.macro?.[room.day];
   if (advId) {
-    // 심화 모드 경제 뉴스 (금리 뉴스면 예금 이자도 바로 바뀌어요)
+    // 심화 모드 경제 뉴스 (경제 시계가 움직이면 예금 이자와 물가 속도도 바로 바뀌어요)
     const m = D.ADV_MACRO.find((x) => x.id === advId);
-    const rate = changeRate(room, m);
-    news.push({ id: `a-${m.id}`, kind: 'macro', adv: true, macroId: m.id, co: null, tag: m.tag, title: m.title, body: m.body + rateText(rate), think: m.think, eff: m.eff, why: m.why, rate });
-  } else if (room.day % 2 === 0) {
+    const at = D.CLOCK.findIndex((c) => c.id === advId);
+    const e = at >= 0 ? moveClock(room, at) : {};
+    news.push({ id: `a-${m.id}`, kind: 'macro', adv: true, macroId: m.id, co: null, tag: m.tag, title: m.title, body: m.body + rateText(e), think: m.think, eff: m.eff, why: m.why, rate: e.rate, infl: e.infl, clock: at >= 0 });
+  } else if (advMode ? room.day > 1 : room.day % 2 === 0) {
     const rp = D.RUMORS.map((r, i) => ({ ...r, i })).filter((r) => !used.rumors.has(r.i) && !taken.has(r.co));
     if (rp.length) {
       const r = pick(rp);
@@ -446,9 +456,19 @@ function pickNews(room) {
     if (mp.length) {
       const m = pick(mp);
       used.macro.add(m.i);
-      const rate = changeRate(room, m);
-      news.push({ id: `m${m.i}`, kind: 'macro', macroId: m.id, co: null, tag: m.tag, title: m.title, body: m.body + rateText(rate), think: m.think, eff: m.eff, why: m.why, rate });
+      const e = m.rate ? setEcon(room, D.BASIC_HIKE) : {};
+      news.push({ id: `m${m.i}`, kind: 'macro', macroId: m.id, co: null, tag: m.tag, title: m.title, body: m.body + rateText(e), think: m.think, eff: m.eff, why: m.why, rate: e.rate, infl: e.infl });
     }
+  }
+  // 심화 모드 첫날: 경제 시계가 지금 어느 칸인지 알려 줘요 (주가에는 영향 없음)
+  if (advMode && room.day === 1) {
+    const c = D.CLOCK[room.clock.i];
+    news.push({
+      id: 'clock', kind: 'clock', co: null, tag: 'clock', eff: [0, 0], why: '', clock: true,
+      title: `지금 경제는? ${c.icon} ${c.name}`,
+      body: '경제는 시계처럼 돌아요. 앞 칸의 일이 다음 칸의 까닭이 돼요. 하루에 한 칸까지 움직이고, 가끔은 쉬어 가요.',
+      think: '다음 칸에서는 무슨 일이 생길까? 그때 어떤 회사가 오를까?',
+    });
   }
   // 심화 모드: 거품 경고 중인 회사가 있으면 아침에 알려 줘요
   for (const [co, b] of Object.entries(room.bubble || {})) {
@@ -467,7 +487,7 @@ function pickQuiz(room) {
   // 발표 다음 날엔 선반영 퀴즈, 깜짝 속보 다음 날엔 분산 투자 퀴즈
   // 심화 모드: 경제 뉴스 다음 날엔 그 뉴스와 이어지는 퀴즈
   const prevMacro = room.plan?.macro?.[room.day - 1];
-  const macroQuiz = { rate_up: 'a_rate2', rate_down: 'a_rate', recession: 'a_defensive', boom: 'a_risk', foreign: 'a_risk', flu: 'a_both', oil: 'a_both', heat: 'a_both' }[prevMacro] || null;
+  const macroQuiz = { hot: 'a_hot', rate_up: 'a_rate2', rate_down: 'a_cut', recession: 'a_defensive', boom: 'a_risk', foreign: 'a_risk', flu: 'a_both', oil: 'a_both', heat: 'a_both' }[prevMacro] || null;
   const want = room.plan && room.day === room.plan.preview.day + 2 ? (room.plan.preview.beat ? 'newinfo' : 'pricedin') : room.plan?.shock && room.day === room.plan.shock.day + 1 ? 'basket' : macroQuiz;
   const all = D.QUIZZES.map((q, i) => ({ ...q, i }));
   const revealed = room.plan && room.day > room.plan.preview.day + 1; // 선반영을 겪은 뒤에만 나오는 퀴즈도 있어요
@@ -501,6 +521,10 @@ function startDay(room) {
   room.phase = 'news';
   room.result = null;
   if (room.day === 1 || !room.plan) room.plan = makePlan(room);
+  if (room.plan.clockStart !== undefined && !room.clock) {
+    moveClock(room, room.plan.clockStart);
+    room.rateLog = []; // 첫날은 '바뀐 것'이 아니라 시작하는 칸이에요
+  }
   for (const id of COS) Object.assign(room.market[id], { netWon: 0, buyQty: 0, sellQty: 0 });
   room.today = { news: pickNews(room), quiz: pickQuiz(room), mission: pickMission(room), answered: 0, correct: 0, flashes: [], fired: [] };
   room.feed = [];
@@ -766,7 +790,7 @@ function closeMarket(room) {
     }
     if (pop) {
       tags.unshift({ k: 'key', t: '🫧 거품 꺼짐' });
-      reasons.unshift(crowd <= -1.5 ? '친구들이 팔기 시작하자 다들 따라 팔려고 했어요.' : '너무 많이 올랐던 가격이 한꺼번에 무너졌어요.');
+      reasons.unshift(crowd <= -1.5 ? `며칠 동안 ${plus(bub.rise)} 오른 주식을 친구들이 팔기 시작하자, 다들 따라 팔려고 했어요.` : `며칠 동안 ${plus(bub.rise)}나 올랐던 가격이 한꺼번에 무너졌어요.`);
     } else if (bub && bub.day < room.day) tags.push({ k: 'key', t: '🫧 거품 경고 중' });
     // 경제 뉴스만으로 밤사이 움직인 것은 모든 회사가 똑같으니 '경제 뉴스' 이름표 하나로 충분해요
     const onlyMacro = m.gapTags.length === 1 && m.gapTags[0] === '경제 뉴스 미리 반영' && Math.abs(mEff) >= 0.5;
@@ -933,7 +957,7 @@ function closeMarket(room) {
   const mData = macro ? advM || D.MACRO.find((x) => x.id === macro.macroId) : null;
   if (!lesson && macro) {
     lesson = {
-      kind: 'macro', simple: !advM, id: mData.id, topic: (advM && mInfo.adv) || mInfo.topic, flow: mInfo.flow, tag: mData.tag, title: macro.title, why: mData.why, point: mData.point, say: mData.say, rate: macro.rate || null,
+      kind: 'macro', simple: !advM, id: mData.id, topic: (advM && mInfo.adv) || mInfo.topic, flow: (advM && mInfo.advFlow) || mInfo.flow, tag: mData.tag, title: macro.title, why: mData.why, point: mData.point, say: mData.say, rate: macro.rate || null, infl: macro.infl || null, clock: !!macro.clock,
       items: !advM ? [] : D.COMPANIES.map((c) => ({ co: c.id, risk: c.risk, macro: chg[c.id].macro, pct: chg[c.id].dayPct, why: advM.byWhy?.[c.id] || null })),
     };
   }
@@ -1017,10 +1041,12 @@ function invPctOf(room, p, total = totalOf(room, p)) {
   return (p.idx * (base > 0 ? total / base : 1) - 1) * 100;
 }
 function inflationOf(room) {
-  return D.INFLATION_BY_RATE[room.rate] ?? D.INFLATION;
+  return room.infl;
 }
 function cpiState(room) {
-  return { start: D.PRICE_START, now: Math.round(room.cpi), pct: Math.round((room.cpi / D.PRICE_START - 1) * 1000) / 10, rate: inflationOf(room), hist: room.cpiHist.map((v) => Math.round(v)) };
+  const adv = room.settings.mode === 'adv';
+  // plan: 대기실에서 보여 줄 평균 속도 (심화는 경제 시계에 따라 날마다 달라요)
+  return { plan: adv ? { rate: D.CLOCK_AVG, text: '1~2%' } : { rate: D.INFLATION, text: `${D.INFLATION}%` }, start: D.PRICE_START, now: Math.round(room.cpi), pct: Math.round((room.cpi / D.PRICE_START - 1) * 1000) / 10, rate: inflationOf(room), hist: room.cpiHist.map((v) => Math.round(v)) };
 }
 function finishGame(room) {
   clearTimeout(room.timer);
@@ -1053,7 +1079,7 @@ function finishGame(room) {
   room.final = {
     cpi: { ...cpiState(room), pct: cpiPct, depositOnly, beat: rank.filter((r) => r.inv > cpiPct).length },
     podium: rank.slice(0, 3).map((r) => topRow(r, room)),
-    learned: room.learned,
+    learned: room.clock?.log.length > 1 ? [...room.learned, { day: room.day, ...D.LEARNED.clock }] : room.learned,
     list: rank.map((r) => ({ name: r.p.name, animal: r.p.animal, total: r.total, pct: r.pct, rank: r.rank, tie: r.tie, stars: r.p.stars, inv: r.inv, bonus: r.p.bonus || 0, beat: r.inv > cpiPct })),
     awards,
     played: room.result ? room.result.day : 0, // 장이 끝까지 열린 날 수
@@ -1147,6 +1173,7 @@ function publicState(room) {
     depositRate: room.rate,
     rateLog: room.rateLog, // 금리가 바뀐 기록
     cpi: cpiState(room),
+    clock: room.clock && { i: room.clock.i, moved: room.day > 1 && room.clock.log.at(-1).day === room.day, log: room.clock.log, cells: D.CLOCK },
     mode: room.settings.mode,
     quizBonus: QUIZ_BONUS,
     companies: D.COMPANIES.map((c) => {
@@ -1162,7 +1189,7 @@ function publicState(room) {
       };
     }),
     news: t
-      ? t.news.map((n) => ({ id: n.id, kind: n.kind, co: n.co, tag: room.settings.mode === 'adv' && !showTruth && (n.kind === 'company' || n.kind === 'macro') ? 'hidden' : n.tag, title: n.title, body: n.body, think: n.think, key: keyTopic(n), rate: n.rate || undefined, dividend: n.dividend || 0, isTrue: showTruth ? n.isTrue : undefined }))
+      ? t.news.map((n) => ({ id: n.id, kind: n.kind, co: n.co, tag: room.settings.mode === 'adv' && !showTruth && (n.kind === 'company' || n.kind === 'macro') ? 'hidden' : n.tag, title: n.title, body: n.body, think: n.think, key: keyTopic(n), rate: n.rate || undefined, infl: n.infl || undefined, clock: n.clock || undefined, dividend: n.dividend || 0, isTrue: showTruth ? n.isTrue : undefined }))
       : [],
     flashes: t ? t.fired : [], // 오늘 나온 장중 속보
     hintCost: R.hintCost,
