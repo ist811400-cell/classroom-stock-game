@@ -608,3 +608,18 @@ img[src$='.gif'] { mix-blend-mode: multiply; } /* 움직이는 그림의 흰 네
 .cmid { position: absolute; inset: 31%; display: grid; place-content: center; text-align: center; line-height: 1.2; color: var(--ink); word-break: keep-all; } .cmid small { font-size: .9em; opacity: .75; } .cmid b { font-weight: 400; font-size: 1.2em; }
 @media (prefers-reduced-motion: reduce) { .cnode.on { animation: none; } }
 .evt, .evx, .fp-b b, .fp-b p, .news h4, .news p { word-break: keep-all; }
+
+/* ── 배당 · 묶음 상품(ETF) · 수수료 ── */
+.divchip { font-size: .76rem; background: #e7f7ec; border: 1.5px solid #2f9e57; color: #1f6e3c; border-radius: 99px; padding: 0 7px; white-space: nowrap; }
+.divchip.grow { background: #f2ecff; border-color: #8a5cf0; color: #5b34b8; }
+.divchip.today { background: #2f9e57; color: #fff; animation: divglow 1.6s ease-in-out infinite; }
+@keyframes divglow { 50% { box-shadow: 0 0 0 4px rgba(47,158,87,.25); } }
+.news.div { border-left-color: #2f9e57; background: linear-gradient(#fff, #eefaf1); } .ntag.div { background: #2f9e57; }
+.co-card.etfcard { background: linear-gradient(135deg, #fff 60%, #e9f8ee); border-style: dashed; }
+.divinfo { display: grid; gap: 3px; background: #eefaf1; border: 2px solid #2f9e57; border-radius: 12px; padding: 8px 10px; margin: 6px 0 10px; font-size: .92rem; line-height: 1.45; word-break: keep-all; }
+.divinfo b { font-weight: 400; color: #1f6e3c; }
+.divinfo.grow { background: #f5f0ff; border-color: #8a5cf0; } .divinfo.grow b { color: #5b34b8; }
+.feeline { display: flex; align-items: baseline; gap: 4px; margin: 0 0 4px; font-size: .9rem; } .feeline b { font-weight: 400; color: var(--down); } .feeline small { opacity: .65; }
+.feesum { margin: 8px 0 0; font-size: .95rem; } .feesum b { font-weight: 400; color: var(--down); } .feesum small { opacity: .7; }
+.fp-also { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; } .fp-also .chg { display: inline-flex; align-items: center; gap: 3px; font-size: .82rem; }
+.pr.etfrow { border-style: dashed; } .pr.etfrow p { font-size: .88rem; opacity: .8; margin: 4px 0 0; }

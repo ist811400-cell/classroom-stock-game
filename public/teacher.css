@@ -530,3 +530,18 @@ body.teacher { height: 100%; background: #0a1230; display: grid; place-items: ce
 .lrates { display: flex; gap: .6rem; } .lrates .lrate { flex: 1; padding: .3rem .8rem; } .lrates small { white-space: nowrap; font-size: 1.1rem; } .lrates b { font-weight: 400; font-size: 1.9rem; } .lrates em { font-style: normal; }
 .lleft.macro .flow { gap: 1.1rem; } .lleft.macro .flow li { padding: .15rem .3rem; } .lleft.macro .flow li + li::before { top: -1.2rem; }
 .lk:has(li:nth-child(6)) { gap: .45rem; } .lk:has(li:nth-child(6)) li { padding: .2rem 1rem; } .lk:has(li:nth-child(6)) b { font-size: 1.6rem; } .lk:has(li:nth-child(6)) span { font-size: 1.35rem; line-height: 1.25; }
+
+/* ── 배당 · 여러 회사 속보 ── */
+.fdiv { display: block; font-size: .85rem; color: #1f6e3c; } .fdiv.g { color: #5b34b8; }
+.fnalso { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.fnalso span { display: inline-flex; align-items: center; gap: .3rem; font-size: 1.4rem; background: #fff; border: .15rem solid var(--ink); border-radius: 99px; padding: .1rem .7rem; }
+.fnalso img { width: 2rem; height: 2rem; }
+.fnalso .up { color: var(--up); } .fnalso .down { color: var(--down); }
+
+/* ── 대기실: 이번 판에 쓸 기능 켜기/끄기 ── */
+.setp { overflow-y: auto; }
+.setp .srow.featrow { flex-direction: column; align-items: stretch; gap: .3rem; }
+.setp .srow.featrow > div { display: flex; align-items: baseline; gap: .5rem; } .setp .srow.featrow > div small { display: inline; }
+.feats { display: flex; gap: .3rem; }
+.fbtn { flex: 1 1 auto; white-space: nowrap; font: inherit; font-size: 1rem; padding: .15rem .3rem; border-radius: 99px; border: .16rem dashed rgba(42,26,14,.45); background: #f4efe6; color: rgba(42,26,14,.5); cursor: pointer; text-decoration: line-through; }
+.fbtn.on { border-style: solid; border-color: var(--ink); background: #e7f7ec; color: var(--ink); text-decoration: none; }

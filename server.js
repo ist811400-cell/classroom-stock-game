@@ -48,6 +48,10 @@ const REVEAL_WAIT = { result: 20000, final: 12000, noTv: 2500 }; // TV에서 '�
 const FEED_KEEP = 14;
 const COS = D.COMPANIES.map((c) => c.id);
 const CO = Object.fromEntries(D.COMPANIES.map((c) => [c.id, c]));
+const HOLD = [...COS, 'etf']; // 가질 수 있는 것: 8개 회사 + 묶음 상품(ETF, 심화 모드)
+// 묶음 상품 1개에 담긴 회사별 주식 수: 처음 값(1만 원)을 8개 회사에 똑같이 나눠 담아요
+const ETF_W = Object.fromEntries(D.COMPANIES.map((c) => [c.id, D.ETF.price / COS.length / c.price]));
+const isAdv = (room) => room.settings.mode === 'adv';
 
 const app = express();
 const server = http.createServer(app);
@@ -213,8 +217,13 @@ const wrongCode = makeLimiter(10, 60 * 1000, 2 * 60 * 1000);
 
 // ───────────────────────── 방과 참가자 ─────────────────────────
 function defaultSettings() {
-  return { days: 7, tradeSec: 120, startCash: 1000000, mode: 'basic' }; // mode: basic(기본) / adv(심화: 경제 뉴스·금리)
+  return { days: 7, tradeSec: 120, startCash: 1000000, mode: 'basic', on: {} }; // mode: basic(기본) / adv(심화: 경제 뉴스·금리), on: 선생님이 바꾼 기능 켜기/끄기
 }
+// 이번 판에 쓸 기능: 선생님이 대기실에서 켜고 꺼요. 안 건드리면 모드에 맞는 기본값이에요.
+const FEATURES = ['div', 'hint', 'etf', 'fee'];
+const featureDefault = (mode, k) => (k === 'etf' || k === 'fee' ? mode === 'adv' : true);
+const on = (room, k) => (typeof room.settings.on?.[k] === 'boolean' ? room.settings.on[k] : featureDefault(room.settings.mode, k));
+const features = (room) => Object.fromEntries(FEATURES.map((k) => [k, on(room, k)]));
 function newRoom() {
   const room = {
     code: newCode(),
@@ -243,9 +252,9 @@ function resetGame(room) {
   room.paused = false;
   room.pausedRemain = 0;
   room.market = {};
-  for (const c of D.COMPANIES) room.market[c.id] = { price: c.price, prev: c.price, history: [c.price], open: c.price, yclose: c.price, gap: 0, gapWhy: [], flash: null, lastCrowd: 0, netWon: 0, buyQty: 0, sellQty: 0, buyStreak: 0 };
+  for (const c of [...D.COMPANIES, D.ETF]) room.market[c.id] = { price: c.price, prev: c.price, history: [c.price], open: c.price, yclose: c.price, gap: 0, gapWhy: [], flash: null, lastCrowd: 0, netWon: 0, buyQty: 0, sellQty: 0, buyStreak: 0 };
   room.today = null;
-  room.used = { news: new Set(), rumors: new Set(), macro: new Set(), quiz: new Set(), mission: [], follow: new Set() };
+  room.used = { news: new Set(), rumors: new Set(), macro: new Set(), quiz: new Set(), mission: [], follow: new Set(), surprise: new Set(), fmacro: new Set() };
   room.feed = [];
   room.result = null;
   room.final = null;
@@ -260,6 +269,10 @@ function resetGame(room) {
   room.cpiHist = [D.PRICE_START];
   room.depGrow = 1; // 예금만 했을 때 불어난 배수 (비교용)
   room.bubble = {}; // 심화 모드: 거품 경고 중인 회사 { co: { day, tries, start, rise, holders } }
+  room.divPaid = {}; // 회사별로 지금까지 준 배당금 합계(1주당)
+  room.exdiv = null; // 심화 모드: 어제 배당금을 준 회사 { co: 1주당 배당금 } → 오늘 아침 배당락
+  room.feeTotal = 0; // 심화 모드: 우리 반이 낸 거래 수수료 합계
+  room.etfUsed = false; // 누군가 묶음 상품을 사 봤는지
   for (const p of room.players.values()) resetPlayer(room, p);
 }
 function resetPlayer(room, p) {
@@ -284,6 +297,7 @@ function resetPlayer(room, p) {
   p.bestDay = null; // { day, pct }
   p.maxSpread = 0;
   p.trades = 0;
+  p.feePaid = 0; // 낸 거래 수수료 합계 (심화 모드)
   p.stars = 0; // 오늘의 투자왕 별
   p.boost = false; // 역전 찬스 (퀴즈·미션 보너스 2배)
   // 투자 수익률: 하루하루의 투자 성과만 곱해 나가요. 보너스와 '보너스에 붙은 이자'가 섞이지 않아요.
@@ -299,6 +313,7 @@ function resetDay(p) {
   p.dayNet = {}; // 오늘 회사별로 판 돈 − 산 돈
   p.dayBonus = 0; // 오늘 장 마감 전에 받은 보너스
   p.dayTrades = 0;
+  p.feeToday = 0;
   p.profitToday = false;
   p.hint = null; // 소문 확인권으로 알아낸 힌트
   p.dayResult = null;
@@ -309,9 +324,23 @@ function giveBonus(p, money) {
   p.bonus += money;
   p.dayBonus += money;
 }
-const holdValue = (room, p) => COS.reduce((s, id) => s + (p.hold[id] || 0) * room.market[id].price, 0);
+const holdValue = (room, p) => HOLD.reduce((s, id) => s + (p.hold[id] || 0) * room.market[id].price, 0);
 const totalOf = (room, p) => p.cash + p.deposit + holdValue(room, p);
 const heldCount = (p) => COS.filter((id) => (p.hold[id] || 0) > 0).length;
+// 나눠 담은 회사 수: 묶음 상품을 가지고 있으면 8개 회사 모두에 나눠 담은 셈이에요
+const spreadOf = (p) => ((p.hold.etf || 0) > 0 ? COS.length : heldCount(p));
+const holdsAny = (p) => heldCount(p) > 0 || (p.hold.etf || 0) > 0;
+// 묶음 상품 1개의 값 = 담긴 회사 주식들의 값
+const etfPriceNow = (room) => Math.round(COS.reduce((s, id) => s + ETF_W[id] * room.market[id].price, 0));
+// 배당일: 3일째, 6일째, …
+const isDivDay = (room) => on(room, 'div') && room.day > 0 && room.day % R.divEvery === 0;
+const nextDivDay = (room) => {
+  if (!on(room, 'div')) return null;
+  const d = Math.max(1, room.day) + ((R.divEvery - (Math.max(1, room.day) % R.divEvery)) % R.divEvery);
+  return d <= room.settings.days ? d : null;
+};
+// 거래 수수료 (원 단위로 반올림, 선생님이 켰을 때만)
+const feeOf = (room, cost) => (on(room, 'fee') ? Math.round((cost * R.fee) / 100) : 0);
 const activePlayers = (room) => [...room.players.values()];
 
 // 재산이 같으면 같은 등수(공동)예요
@@ -393,8 +422,8 @@ function moveClock(room, i) {
 }
 const rateText = ({ rate }) => (rate ? ` 든든은행 예금 이자도 함께 ${rate.to > rate.from ? '올라요' : '내려요'}.` : '');
 // 중요한 경제 지식이 담긴 사건인지, 그렇다면 주제가 무엇인지 (방향은 알려 주지 않아요)
-const KEY_TOPIC = { clock: '경제 시계', preview: '예고된 소식', reveal: '예고의 결과', bubble: '거품' };
-const keyTopic = (n) => (n.kind === 'macro' ? D.MACRO_INFO[n.macroId]?.topic : KEY_TOPIC[n.kind]) || null;
+const KEY_TOPIC = { clock: '경제 시계', preview: '예고된 소식', reveal: '예고의 결과', bubble: '거품', div: '배당금', exdiv: '배당락' };
+const keyTopic = (n) => (n.kind === 'macro' ? D.MACRO_INFO[n.macroId]?.topic : n.kind === 'div' || n.kind === 'exdiv' ? (n.first ? KEY_TOPIC[n.kind] : null) : KEY_TOPIC[n.kind]) || null;
 
 function pickNews(room) {
   const used = room.used;
@@ -407,7 +436,7 @@ function pickNews(room) {
   if (isShockDay(room)) avoid.add(room.plan.shock.co); // 속보 회사는 아침 뉴스에 나오지 않게
   // 회사 뉴스 2개 (서로 다른 회사, 되도록 좋은 소식 하나·나쁜 소식 하나)
   const advMode = room.settings.mode === 'adv';
-  const okNews = (n) => !n.adv || advMode; // 심화 모드에서만 나오는 뉴스도 있어요
+  const okNews = (n) => (!n.adv || advMode) && (!n.dividend || on(room, 'div')); // 심화 모드에서만 나오는 뉴스도 있어요. 배당을 끄면 특별 배당 뉴스도 안 나와요
   let pool = D.NEWS.map((n, i) => ({ ...n, i })).filter((n) => okNews(n) && !used.news.has(n.i) && !avoid.has(n.co));
   if (pool.length < 4) {
     used.news.clear();
@@ -470,6 +499,26 @@ function pickNews(room) {
       think: '다음 칸에서는 무슨 일이 생길까? 그때 어떤 회사가 오를까?',
     });
   }
+  // 배당일 아침: 오늘 장이 끝날 때 배당 회사의 주식을 가지고 있으면 배당금을 받아요
+  if (isDivDay(room)) {
+    const list = D.COMPANIES.filter((c) => c.div).map((c) => `${c.name} ${c.div.toLocaleString('ko-KR')}원`).join(' · ');
+    news.push({
+      id: `div-${room.day}`, kind: 'div', co: null, tag: 'div', eff: [0, 0], why: '', first: room.day === R.divEvery,
+      title: '🎁 오늘은 배당일! 회사가 번 돈을 주주에게 나눠 줘요',
+      body: `오늘 장이 끝날 때 배당 회사의 주식을 가지고 있으면 1주당 배당금을 받아요. (${list}) 픽셀게임즈·튼튼제약·쑥쑥로봇은 번 돈을 다시 연구에 쓰는 성장 회사라 배당금이 없어요.${advMode ? ' 단, 내일 아침에는 배당금만큼 주가가 내려서 시작해요(배당락).' : ''}`,
+      think: '꾸준히 나눠 주는 회사와 번 돈으로 더 크게 자라려는 회사, 나는 어느 쪽에 투자할까?',
+    });
+  }
+  // 심화 모드 배당일 다음 날: 배당락
+  if (advMode && room.exdiv) {
+    news.push({
+      id: `exdiv-${room.day}`, kind: 'exdiv', co: null, tag: 'div', eff: [0, 0], why: '', first: !room.told.exdiv,
+      title: '어제 배당금을 준 회사들, 오늘 아침은 "배당락"',
+      body: '어제 배당금으로 회사의 돈이 주주에게 나간 만큼 회사의 가치도 줄었어요. 그래서 오늘 아침 주가가 배당금만큼 내려서 시작해요.',
+      think: '배당금을 받은 만큼 주가가 내렸다면, 배당만 노리고 하루 산 사람은 이득일까?',
+    });
+    room.told.exdiv = (room.told.exdiv || 0) + 1;
+  }
   // 심화 모드: 거품 경고 중인 회사가 있으면 아침에 알려 줘요
   for (const [co, b] of Object.entries(room.bubble || {})) {
     const name = D.COMPANIES.find((x) => x.id === co).name;
@@ -488,11 +537,12 @@ function pickQuiz(room) {
   // 심화 모드: 경제 뉴스 다음 날엔 그 뉴스와 이어지는 퀴즈
   const prevMacro = room.plan?.macro?.[room.day - 1];
   const macroQuiz = { hot: 'a_hot', rate_up: 'a_rate2', rate_down: 'a_cut', recession: 'a_defensive', boom: 'a_risk', foreign: 'a_risk', flu: 'a_both', oil: 'a_both', heat: 'a_both' }[prevMacro] || null;
-  const want = room.plan && room.day === room.plan.preview.day + 2 ? (room.plan.preview.beat ? 'newinfo' : 'pricedin') : room.plan?.shock && room.day === room.plan.shock.day + 1 ? 'basket' : macroQuiz;
+  const divQuiz = !on(room, 'div') ? null : room.day === R.divEvery ? 'divday' : room.day === R.divEvery + 1 ? (room.settings.mode === 'adv' ? 'a_exdiv' : 'divco') : null;
+  const want = room.plan && room.day === room.plan.preview.day + 2 ? (room.plan.preview.beat ? 'newinfo' : 'pricedin') : room.plan?.shock && room.day === room.plan.shock.day + 1 ? 'basket' : macroQuiz || divQuiz;
   const all = D.QUIZZES.map((q, i) => ({ ...q, i }));
   const revealed = room.plan && room.day > room.plan.preview.day + 1; // 선반영을 겪은 뒤에만 나오는 퀴즈도 있어요
   const adv = room.settings.mode === 'adv';
-  const ok = (q) => !q.only && (!q.afterReveal || revealed) && (!q.adv || adv);
+  const ok = (q) => !q.only && (!q.afterReveal || revealed) && (!q.adv || adv) && (!q.need || on(room, q.need));
   let pool = all.filter((q) => ok(q) && !room.used.quiz.has(q.i));
   if (!pool.length) {
     room.used.quiz.clear();
@@ -505,7 +555,7 @@ function pickQuiz(room) {
 }
 function pickMission(room) {
   // 한 판에 같은 미션이 다시 나오지 않게 (다 쓰면 처음부터). 깜짝 속보 날도 똑같이 골라서 미션만 보고 눈치챌 수 없어요.
-  const ok = D.MISSIONS.filter((m) => (m.minDay || 1) <= room.day);
+  const ok = D.MISSIONS.filter((m) => (m.minDay || 1) <= room.day && (!m.adv || isAdv(room)) && (!m.need || on(room, m.need)) && (!m.divDay || isDivDay(room)));
   let pool = ok.filter((m) => !room.used.mission.includes(m.id));
   if (!pool.length) {
     room.used.mission = room.used.mission.slice(-1);
@@ -525,7 +575,7 @@ function startDay(room) {
     moveClock(room, room.plan.clockStart);
     room.rateLog = []; // 첫날은 '바뀐 것'이 아니라 시작하는 칸이에요
   }
-  for (const id of COS) Object.assign(room.market[id], { netWon: 0, buyQty: 0, sellQty: 0 });
+  for (const id of HOLD) Object.assign(room.market[id], { netWon: 0, buyQty: 0, sellQty: 0 });
   room.today = { news: pickNews(room), quiz: pickQuiz(room), mission: pickMission(room), answered: 0, correct: 0, flashes: [], fired: [] };
   room.feed = [];
   for (const p of room.players.values()) resetDay(p);
@@ -546,8 +596,10 @@ const inLimit = (m, price) => round10(clamp(price, m.yclose * (1 - LIMIT / 100),
 function overnight(room) {
   const news = room.today.news;
   const macro = news.find((n) => n.kind === 'macro');
-  const advM = macro?.adv ? D.ADV_MACRO.find((x) => x.id === macro.macroId) : null;
+  const spec = macroSpec(macro);
   const macroBase = macro ? between(macro.eff) : 0;
+  const e = room.market.etf;
+  e.yclose = e.price;
   for (const c of D.COMPANIES) {
     const m = room.market[c.id];
     m.yclose = m.price;
@@ -563,13 +615,22 @@ function overnight(room) {
       m.gapWhy.push(m.lastCrowd > 0 ? '어제 친구들이 몰려 사서 올랐던 만큼 아침에 제자리로 돌아왔어요.' : '어제 친구들이 많이 팔아서 내렸던 만큼 아침에 제자리로 돌아왔어요.');
     }
     m.lastCrowd = 0;
+    // 심화 모드: 어제 배당금을 준 만큼 회사의 돈이 줄어서 주가도 그만큼 내려서 시작해요 (배당락)
+    if (room.exdiv?.[c.id]) {
+      gap -= (room.exdiv[c.id] / m.yclose) * 100;
+      m.gapTags.push('배당락');
+      m.gapWhy.push(`어제 1주당 ${won(room.exdiv[c.id])}의 배당금을 나눠 준 만큼 회사의 돈이 줄어서, 주가가 그만큼 내려서 시작했어요(배당락).`);
+    }
     for (const n of news) {
       if (n.co !== c.id || n.kind === 'bubble') continue;
       let total = between(n.eff);
       let g = 0;
+      // 회사 뉴스의 크기는 위험도에 따라 달라요. 배당이 없는 성장 회사는 좋은 소식에 더 크게 뛰어요.
+      const k = n.kind === 'company' ? R.riskNews[c.risk] * (on(room, 'div') && !c.div && (n.tag === 'good' || (n.tag === 'mixed' && mean(n.eff) > 0)) ? R.hype : 1) : 1;
+      total *= k;
       if (n.kind === 'company' && n.tag !== 'mixed') {
         total *= R.newsSize * (n.flip ? -R.flipSize : 1);
-        g = mean(n.eff) * R.newsSize * (n.tag === 'good' ? R.gapGood : R.gapBad);
+        g = mean(n.eff) * k * R.newsSize * (n.tag === 'good' ? R.gapGood : R.gapBad);
         if (n.dividend) g += (n.dividend / m.yclose) * 100 * 0.6; // 배당금을 받으려는 사람들도 미리 사요
         m.gapWhy.push(n.tag === 'good' ? '소식을 먼저 본 사람들이 밤사이 미리 샀어요.' : '소식을 먼저 본 사람들이 밤사이 미리 팔았어요.');
         m.gapTags.push('뉴스 미리 반영');
@@ -586,9 +647,9 @@ function overnight(room) {
       n.rest = total - g;
       gap += g;
     }
-    // 경제 뉴스. 기본 모드: 모든 회사가 똑같이. 심화 모드: 경제 민감도(beta)만큼, 따로 정한 회사는 그 범위로
-    m.macro = !macro ? 0 : !advM ? macroBase : advM.by?.[c.id] ? between(advM.by[c.id]) : macroBase * c.beta;
-    const mGap = !macro || isRv ? 0 : R.gapMacro * (!advM ? mean(macro.eff) : advM.by?.[c.id] ? mean(advM.by[c.id]) : mean(macro.eff) * c.beta);
+    // 경제 뉴스: 경제 민감도(beta)만큼, 따로 정한 회사는 그 범위로 움직여요
+    m.macro = !macro ? 0 : spec.by?.[c.id] ? between(spec.by[c.id]) : macroBase * c.beta;
+    const mGap = !macro || isRv ? 0 : R.gapMacro * (spec.by?.[c.id] ? mean(spec.by[c.id]) : mean(macro.eff) * c.beta);
     m.macroRest = m.macro - mGap;
     gap += mGap;
     if (Math.abs(mGap) >= 0.5) {
@@ -600,6 +661,16 @@ function overnight(room) {
     m.prev = m.price; // 장중 변화는 '오늘 시작 가격'과 비교해요
     m.gap = r1((m.price / m.yclose - 1) * 100);
   }
+  room.exdiv = null;
+  // 묶음 상품은 담긴 회사들의 아침 가격을 따라가요
+  e.price = e.open = e.prev = etfPriceNow(room);
+  e.flash = null;
+  e.gap = r1((e.price / e.yclose - 1) * 100);
+}
+// 오늘 경제 뉴스의 자료 (기본·심화 모두 회사별로 다르게 움직여요)
+function macroSpec(macro) {
+  if (!macro) return null;
+  return (macro.adv ? D.ADV_MACRO : D.MACRO).find((x) => x.id === macro.macroId);
 }
 // ② 장중 속보: 아침 뉴스의 뒷이야기가 장 중간에 나와서 주가가 바로 움직여요
 function followOf(room, n) {
@@ -620,16 +691,71 @@ function planFlashes(room) {
     n.follow = followOf(room, n);
     if (Math.abs(n.rest) >= 1.5 && rnd() < (n.flip ? R.flashFlip : R.flashSame)) list.push(n);
   }
+  // 새 속보: 아침 뉴스에 없던 깜짝 좋은 소식, 또는 여러 회사가 함께 움직이는 업종 소식 (하루 속보는 2개까지)
+  room.today.extra = [];
+  const ev = list.length < 2 && room.day >= 2 && !isShockDay(room) && rnd() < R.extraFlash ? pickExtra(room) : null;
+  if (ev) {
+    room.today.extra.push(ev);
+    list.push(ev);
+  }
   const T = room.settings.tradeSec * 1000;
   // 장이 열리고 1/3 ~ 2/3쯤 지났을 때. 두 개면 앞뒤로 나눠서
   const spots = list.length > 1 ? [[0.32, 0.42], [0.56, 0.66]] : [[0.35, 0.62]];
   room.today.flashes = shuffled(list).map((n, i) => ({ n, at: T * (1 - between(spots[Math.min(i, spots.length - 1)])) })); // at: 남은 시간이 이만큼일 때
+}
+function pickExtra(room) {
+  const newsCos = new Set(room.today.news.map((n) => n.co).filter(Boolean));
+  if (rnd() < 0.5) {
+    const pool = D.SURPRISES.filter((x) => !newsCos.has(x.co) && !room.used.surprise.has(x.co));
+    if (pool.length) {
+      const x = pick(pool);
+      room.used.surprise.add(x.co);
+      return { kind: 'surprise', id: `s-${x.co}`, title: x.title, body: x.body, why: x.why, moves: { [x.co]: between(x.eff) } };
+    }
+  }
+  let pool = D.FLASH_MACRO.filter((x) => !room.used.fmacro.has(x.id));
+  if (!pool.length) {
+    room.used.fmacro.clear();
+    pool = D.FLASH_MACRO;
+  }
+  const x = pick(pool);
+  room.used.fmacro.add(x.id);
+  const moves = {};
+  for (const c of D.COMPANIES) {
+    if (x.by?.[c.id]) moves[c.id] = between(x.by[c.id]);
+    else if (x.all) moves[c.id] = between(x.all) * c.beta;
+  }
+  return { kind: 'sector', id: x.id, title: x.title, body: x.body, why: x.why, moves };
+}
+// 새 속보가 터지면 여러 회사가 한꺼번에 움직여요. 일부는 바로, 나머지는 장 마감 때 (n.rest)
+function fireExtra(room, n) {
+  const moved = [];
+  n.rest = {};
+  for (const [co, total] of Object.entries(n.moves)) {
+    const m = room.market[co];
+    const part = between([0.6, 0.9]);
+    const from = m.price;
+    m.price = inLimit(m, from * (1 + (total * part) / 100));
+    n.rest[co] = total * (1 - part);
+    const pct = r1((m.price / from - 1) * 100);
+    m.flash = { title: n.title, pct };
+    moved.push({ co, from, to: m.price, pct });
+  }
+  n.fired = true;
+  moved.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+  const top = moved[0];
+  room.market.etf.price = etfPriceNow(room);
+  room.today.fired.push({ id: `f-${n.id}-${room.day}`, kind: n.kind, co: top.co, up: top.pct > 0, title: n.title, body: n.body, from: top.from, to: top.to, pct: top.pct, also: moved.slice(1).filter((x) => Math.abs(x.pct) >= 0.3).map((x) => ({ co: x.co, pct: x.pct })) });
+  pushFeed(room, { sys: `⚡ 속보! ${n.title}` });
+  armTimer(room);
+  broadcastAll(room);
 }
 function fireFlash(room) {
   if (room.phase !== 'trade') return;
   const f = room.today.flashes.shift();
   if (!f) return;
   const { n } = f;
+  if (n.moves) return fireExtra(room, n);
   const m = room.market[n.co];
   const part = between([0.6, 1.4]); // 속보에 지나치게 움직이기도, 덜 움직이기도 해요 (나머지는 마감 때)
   const from = m.price;
@@ -638,6 +764,7 @@ function fireFlash(room) {
   n.fired = true;
   const pct = r1((m.price / from - 1) * 100);
   m.flash = { title: n.follow.title, pct };
+  room.market.etf.price = etfPriceNow(room);
   room.today.fired.push({ id: `f-${n.id}-${room.day}`, co: n.co, up: n.follow.up, title: n.follow.title, body: n.follow.body, from, to: m.price, pct });
   pushFeed(room, { sys: `⚡ 속보! ${n.follow.title}` });
   armTimer(room);
@@ -688,6 +815,9 @@ function closeMarket(room) {
   const news = room.today.news;
   const macro = news.find((n) => n.kind === 'macro');
   const advM = macro?.adv ? D.ADV_MACRO.find((x) => x.id === macro.macroId) : null;
+  const spec = macroSpec(macro);
+  const adv = isAdv(room);
+  const extras = (room.today.extra || []).filter((x) => x.fired);
   const mission = room.today.mission;
   // 미션은 장이 닫히는 순간(가격이 바뀌기 전) 기준으로 확인
   const passed = new Map(players.map((p) => [p.pid, missionOk(room, p, mission)]));
@@ -719,10 +849,16 @@ function closeMarket(room) {
     const isPv = isPreviewDay(room) && pv.co === c.id; // 예고 날: 기대감에 미리 올라요
     const isRv = isRevealDay(room) && pv.co === c.id; // 발표 날: 예상대로면 이미 다 아는 소식이라 내려요 (선반영), 기대 이상이면 또 올라요
     const shock = shockToday && shockToday.co === c.id ? shockToday : null;
+    const sk = R.riskShock[c.risk]; // 깜짝 속보의 크기도 위험도에 따라 달라요
     const mEff = m.macro;
-    let eff = mine.reduce((s, n) => s + n.rest, 0) + m.macroRest + (shock ? between(shock.eff) : 0) + growth; // growth: 물가만큼 회사도 조금씩 커져요
-    const noise = gauss() * c.vol * (isRv ? 0.25 : mine.length ? 0.45 : 0.7);
-    let crowd = clamp((m.netWon / classMoney) * CROWD_K, -CROWD_MAX, CROWD_MAX);
+    const exs = extras.filter((x) => x.rest[c.id] !== undefined);
+    // growth: 물가만큼 회사도 조금씩 커져요. 기본 모드의 배당 회사는 번 돈을 나눠 주는 만큼 주가는 조금 천천히 올라요.
+    // (심화 모드는 배당금을 준 다음 날 배당락으로 그만큼 내려요)
+    const grow = growth + R.riskDrift[c.risk] - (!adv && on(room, 'div') && c.div ? (100 * c.div) / c.price / R.divEvery : 0);
+    let eff = mine.reduce((s, n) => s + n.rest, 0) + exs.reduce((s, x) => s + x.rest[c.id], 0) + m.macroRest + (shock ? between(shock.eff) * sk : 0) + grow;
+    const noise = gauss() * c.vol * (isRv ? 0.25 : mine.length || exs.length ? 0.45 : 0.7);
+    // 친구들이 몰려 사고팔면 움직여요. 크고 안정된 회사(위험 낮음)는 잘 안 움직이고, 작고 위험한 회사는 크게 움직여요.
+    let crowd = clamp((m.netWon / classMoney) * CROWD_K, -CROWD_MAX, CROWD_MAX) * R.riskCrowd[c.risk];
     // 거품: 경고 다음 날부터 매일 꺼질 수 있어요 (40% → 70% → 100%).
     // 친구들이 팔기 시작하면(파는 쪽이 많으면) 그날 바로 꺼져요. 먼저 판 친구는 빠져나가고, 남은 친구가 손해를 봐요.
     const bub = room.bubble[c.id];
@@ -739,7 +875,7 @@ function closeMarket(room) {
     const vs = (x) => ((m.yclose * (1 + x / 100)) / m.price - 1) * 100;
     if (isPv) pct = Math.max(pct, 1, vs(2));
     if (isRv) pct = pv.beat ? Math.max(pct, 3, vs(3)) : Math.min(pct, -2, vs(-2));
-    if (shock) pct = Math.min(pct, -10, vs(-8)); // 깜짝 속보는 확실히 크게 떨어져요
+    if (shock) pct = Math.min(pct, -10 * sk, vs(-8 * sk)); // 깜짝 속보는 확실히 크게 떨어져요
     if (pop) pct = Math.min(pct, -12, vs(-12)); // 거품이 꺼지면 한꺼번에 무너져요
     const from = m.open;
     const to = inLimit(m, m.price * (1 + pct / 100));
@@ -784,9 +920,14 @@ function closeMarket(room) {
         }
       }
     }
+    for (const x of exs) {
+      tags.unshift({ k: 'key', t: '⚡ 장중 속보' });
+      const mv = x.moves?.[c.id] ?? x.rest[c.id];
+      reasons.unshift(`⚡ 장중 속보 "${x.title.replace(/^속보:\s*/, '').replace(/"/g, '')}" 때문에 ${c.name} 주가가 ${mv >= 0 ? '올랐어요' : '내렸어요'}. ${x.why}`);
+    }
     if (shock) {
       tags.unshift({ k: 'key', t: '⚡ 깜짝 속보' });
-      reasons.unshift(`${shock.title}. ${shock.why}`);
+      reasons.unshift(`${shock.title}. ${shock.why}${c.risk <= 2 ? ' 그래도 안정된 회사라 덜 흔들렸어요.' : ''}`);
     }
     if (pop) {
       tags.unshift({ k: 'key', t: '🫧 거품 꺼짐' });
@@ -815,9 +956,21 @@ function closeMarket(room) {
     changes.push({ co: c.id, from, to, pct: r1(realPct), yclose: m.yclose, gap: m.gap, dayPct: r1(dayPct), flash: m.flash || undefined, limit, crowd: Math.round(crowd * 10) / 10, reasons, tags, preview: isPv || undefined, pricedin: isRv ? pv.prePct : undefined, beat: isRv && pv.beat ? true : undefined, shock: shock ? shock.title : undefined, macro: macro ? Math.round(mEff * 10) / 10 : undefined, bubble: bubbleState });
   }
   const chg = Object.fromEntries(changes.map((c) => [c.co, c]));
+  // 묶음 상품: 8개 회사 가격을 따라가요
+  const em = room.market.etf;
+  const eTo = etfPriceNow(room);
+  chg.etf = { co: 'etf', from: em.open, to: eTo, yclose: em.yclose, pct: r1(((eTo - em.open) / em.open) * 100), dayPct: r1(((eTo - em.yclose) / em.yclose) * 100), gap: em.gap };
+  em.price = eTo;
+  em.history.push(eTo);
+  // 배당금: 배당일에는 배당 회사가 정기 배당을, 특별 배당 뉴스가 있으면 그 회사가 더 줘요 (1주당)
+  const per = {};
+  if (isDivDay(room)) for (const c of D.COMPANIES) if (c.div) per[c.id] = c.div;
+  for (const n of news) if (n.dividend) per[n.co] = (per[n.co] || 0) + n.dividend;
+  const etfPer = COS.reduce((s, id) => s + ETF_W[id] * (per[id] || 0), 0); // 묶음 상품 1개에 담긴 주식들이 받는 배당금
+  for (const [co, v] of Object.entries(per)) room.divPaid[co] = (room.divPaid[co] || 0) + v;
+  if (adv && Object.keys(per).length) room.exdiv = { ...per }; // 내일 아침 배당락
 
   // 2) 학생별 정산 (이자, 배당금, 미션, 배지)
-  const dividends = news.filter((n) => n.dividend);
   for (const p of players) {
     const r = { day: room.day, before: p.dayStart, interest: 0, dividend: 0, mission: null, quiz: p.quizToday, items: [] };
     r.mission = { id: mission.id, title: mission.title, ok: passed.get(p.pid), reward: bonusOf(p, mission.reward) };
@@ -828,16 +981,22 @@ function closeMarket(room) {
     }
     r.cpi = cpiNow;
     // 배당금
-    for (const n of dividends) {
-      const q = p.hold[n.co] || 0;
+    for (const [co, v] of Object.entries(per)) {
+      const q = p.hold[co] || 0;
       if (q > 0) {
-        r.dividend += q * n.dividend;
-        r.items.push({ co: n.co, dividend: q * n.dividend });
+        r.dividend += q * v;
+        r.items.push({ co, dividend: q * v, qty: q, per: v });
       }
     }
+    if (etfPer && (p.hold.etf || 0) > 0) {
+      const v = Math.round(p.hold.etf * etfPer);
+      r.dividend += v;
+      r.items.push({ co: 'etf', dividend: v, qty: p.hold.etf });
+    }
     p.cash += r.dividend;
+    r.fee = p.feeToday;
     // 주식별 손익: 밤사이 변화와 오늘 사고판 것까지 모두 (지금 값 + 판 돈 − 산 돈 − 어제 값)
-    r.stocks = COS.filter((id) => (p.hold[id] || 0) > 0 || p.dayNet[id] !== undefined).map((id) => ({
+    r.stocks = HOLD.filter((id) => (p.hold[id] || 0) > 0 || p.dayNet[id] !== undefined).map((id) => ({
       co: id, qty: p.hold[id] || 0, pct: chg[id].dayPct,
       diff: (p.hold[id] || 0) * chg[id].to + (p.dayNet[id] || 0) - (p.dayStartHold[id] || 0) * chg[id].yclose,
     }));
@@ -860,10 +1019,10 @@ function closeMarket(room) {
     r.after = totalOf(room, p);
     r.diff = r.after - r.before;
     r.bonus = r.quizBonus + (r.mission.ok ? r.mission.reward : 0); // 퀴즈·미션으로 받은 돈
-    r.invDiff = r.diff - r.bonus; // 투자로 번 돈 (주식·이자·배당금 − 소문 확인권)
+    r.invDiff = r.diff - r.bonus; // 투자로 번 돈 (주식·이자·배당금 − 소문 확인권 − 수수료)
     r.pct = r.before > 0 ? Math.round((r.diff / r.before) * 1000) / 10 : 0;
     // 주가 변화로만 생긴 수익률 (몰빵 vs 나눠 담기 비교용)
-    r.spread = heldCount(p);
+    r.spread = spreadOf(p);
     r.stockPct = base > 0 ? r1((stockDiff / base) * 100) : 0;
     // 다음 계산은 지금 재산에서 다시 시작해요
     p.dayStart = r.after;
@@ -895,6 +1054,7 @@ function closeMarket(room) {
     if (p.missionWins >= 3) give('mission3');
     if (r.lesson?.kind === 'pricedin' && r.lesson.good) give('pricedin');
     if (shockToday && r.spread >= 3) give('basket');
+    if (r.items.some((it) => it.co === 'etf' || CO[it.co]?.div) && isDivDay(room)) give('dividend');
     if (popped && popped.bub.holders.includes(p.pid) && !((p.hold[popped.co] || 0) > 0)) give('escape');
     if (advM && held.length && advM.tag === 'bad' && r.stockPct >= 0) give('storm');
     if (advM && held.length && advM.tag === 'good' && r.stockPct >= 5) give('surfer');
@@ -954,11 +1114,13 @@ function closeMarket(room) {
     };
   }
   const mInfo = macro ? D.MACRO_INFO[macro.macroId] : null;
-  const mData = macro ? advM || D.MACRO.find((x) => x.id === macro.macroId) : null;
+  const mData = spec;
   if (!lesson && macro) {
+    // 기본 모드의 단순한 경기·금리 뉴스(회사별 설명이 없는 것)는 흐름 그림 위주로, 나머지는 회사마다 얼마나 움직였는지 막대로 보여 줘요
+    const simple = !advM && !spec.by;
     lesson = {
-      kind: 'macro', simple: !advM, id: mData.id, topic: (advM && mInfo.adv) || mInfo.topic, flow: (advM && mInfo.advFlow) || mInfo.flow, tag: mData.tag, title: macro.title, why: mData.why, point: mData.point, say: mData.say, rate: macro.rate || null, infl: macro.infl || null, clock: !!macro.clock,
-      items: !advM ? [] : D.COMPANIES.map((c) => ({ co: c.id, risk: c.risk, macro: chg[c.id].macro, pct: chg[c.id].dayPct, why: advM.byWhy?.[c.id] || null })),
+      kind: 'macro', simple, id: mData.id, topic: (advM && mInfo.adv) || mInfo.topic, flow: (advM && mInfo.advFlow) || mInfo.flow, tag: mData.tag, title: macro.title, why: mData.why, point: mData.point, say: mData.say, rate: macro.rate || null, infl: macro.infl || null, clock: !!macro.clock,
+      items: simple ? [] : D.COMPANIES.map((c) => ({ co: c.id, risk: c.risk, macro: chg[c.id].macro, pct: chg[c.id].dayPct, why: spec.byWhy?.[c.id] || null })),
     };
   }
   if (shockToday) lesson = { kind: 'shock', co: shockToday.co, title: shockToday.title, why: shockToday.why, pct: chg[shockToday.co].pct, spread };
@@ -970,8 +1132,16 @@ function closeMarket(room) {
   };
   if (macro && lesson?.kind !== 'macro') {
     note('macro', `🌐 ${macro.title}`, mData.point);
-    for (const c of changes) if (advM?.byWhy?.[c.co]) c.reasons.push(advM.byWhy[c.co]);
+    for (const c of changes) if (spec.byWhy?.[c.co]) c.reasons.push(spec.byWhy[c.co]);
   }
+  if (Object.keys(per).length) {
+    const regular = isDivDay(room);
+    note('div', regular ? '🎁 오늘은 배당일이었어요' : '🎁 특별 배당금', regular ? (adv ? '배당 회사의 주주들이 1주당 배당금을 받았어요. 회사의 돈이 주주에게 나간 만큼, 내일 아침 주가는 배당금만큼 내려서 시작해요(배당락).' : '배당 회사의 주주들이 1주당 배당금을 받았어요. 배당이 없는 성장 회사는 번 돈을 다시 연구에 써서 회사를 키워요.') : '회사가 정기 배당과 따로 배당금을 더 나눠 줬어요.');
+    const learn = (k) => !room.learned.some((x) => x.topic === D.LEARNED[k].topic) && room.learned.push({ day: room.day, ...D.LEARNED[k] });
+    if (regular) learn('dividend');
+    if (regular && adv) learn('exdiv');
+  }
+  if (extras.length) note('flash', '⚡ 장중 속보', '장 중간에 나온 새 소식은 아침 뉴스만 봐서는 알 수 없어요. 속보가 나오자마자 일부가 움직이고, 나머지는 장 마감 때 움직여요.', 2);
   if (changes.some((c) => Math.abs(c.gap) >= 0.5)) note('gap', '🌙 밤사이 가격이 달라진 까닭', '뉴스를 먼저 본 사람들이 장이 열리기 전에 미리 사고팔아요. 그래서 아침 가격에는 소식이 벌써 들어가 있어요(선반영).', 2);
   if (crowded) note('crowd', '🙋 친구들이 몰리면', '많이 사면 오르고, 많이 팔면 내려요. 하지만 몰려서 움직인 만큼은 다음 날 아침 제자리로 돌아와요.', 2);
   // 이번 판에서 배운 경제 지식 모으기
@@ -983,7 +1153,9 @@ function closeMarket(room) {
     notes,
     cpi: cpiNow,
     rumors: news.filter((n) => n.kind === 'rumor').map((n) => ({ co: n.co, title: n.title, isTrue: n.isTrue })),
-    dividends: dividends.map((n) => ({ co: n.co, per: n.dividend })),
+    dividends: Object.entries(per).map(([co, v]) => ({ co, per: v })),
+    divDay: isDivDay(room),
+    etf: on(room, 'etf') ? chg.etf : null,
     stars,
     missionWins: players.filter((p) => p.dayResult.mission.ok).length,
     up: changes.filter((c) => c.pct > 0).length,
@@ -1007,25 +1179,29 @@ function missionOk(room, p, m) {
   const total = totalOf(room, p);
   switch (m.id) {
     case 'diversify':
-      return heldCount(p) >= 3;
+      return spreadOf(p) >= 3;
     case 'deposit':
       return p.deposit >= 100000;
     case 'newco':
       return p.boughtNewToday;
     case 'hold':
-      return COS.some((id) => (p.dayStartHold[id] || 0) > 0 && !p.soldToday.has(id) && (p.hold[id] || 0) > 0);
+      return HOLD.some((id) => (p.dayStartHold[id] || 0) > 0 && !p.soldToday.has(id) && (p.hold[id] || 0) > 0);
     case 'balance':
-      return heldCount(p) >= 1 && COS.every((id) => (p.hold[id] || 0) * room.market[id].price <= total * 0.5);
+      return holdsAny(p) && COS.every((id) => (p.hold[id] || 0) * room.market[id].price <= total * 0.5);
     case 'lowrisk':
       return COS.some((id) => CO[id].risk === 1 && (p.hold[id] || 0) > 0);
     case 'mixrisk':
       return COS.some((id) => CO[id].risk === 1 && (p.hold[id] || 0) > 0) && COS.some((id) => CO[id].risk >= 3 && (p.hold[id] || 0) > 0);
     case 'cash':
-      return heldCount(p) >= 1 && p.cash > total * 0.1;
+      return holdsAny(p) && p.cash > total * 0.1;
+    case 'divhold':
+      return COS.some((id) => CO[id].div && (p.hold[id] || 0) > 0) || (p.hold.etf || 0) > 0;
+    case 'etf':
+      return (p.hold.etf || 0) > 0;
     case 'calm':
       return p.dayTrades >= 1 && p.dayTrades <= 3;
     case 'nonews':
-      return COS.some((id) => (p.hold[id] || 0) > 0 && !room.today.news.some((n) => n.co === id));
+      return COS.some((id) => (p.hold[id] || 0) > 0 && !room.today.news.some((n) => n.co === id)) || (p.hold.etf || 0) > 0;
     case 'profit':
       return p.profitToday;
     case 'quizwin':
@@ -1084,8 +1260,14 @@ function finishGame(room) {
     awards,
     played: room.result ? room.result.day : 0, // 장이 끝까지 열린 날 수
     avgPct: rank.length ? rank.reduce((s, r) => s + r.inv, 0) / rank.length : 0, // 투자 수익률 평균 (보너스 빼고)
-    companies: D.COMPANIES.map((c) => ({ co: c.id, from: c.price, to: room.market[c.id].price, pct: ((room.market[c.id].price - c.price) / c.price) * 100 })),
+    // pct: 주가 변화 + 받은 배당금까지 (1주를 처음부터 끝까지 가지고 있었다면)
+    companies: D.COMPANIES.map((c) => ({ co: c.id, from: c.price, to: room.market[c.id].price, div: room.divPaid[c.id] || 0, pricePct: ((room.market[c.id].price - c.price) / c.price) * 100, pct: ((room.market[c.id].price + (room.divPaid[c.id] || 0) - c.price) / c.price) * 100 })),
+    fee: on(room, 'fee') ? { total: room.feeTotal, rate: R.fee } : null,
   };
+  {
+    const more = [room.etfUsed && 'etf', room.feeTotal > 0 && 'fee'].filter(Boolean).map((k) => ({ day: room.day, ...D.LEARNED[k] }));
+    room.final.learned = [...room.final.learned, ...more];
+  }
   // 만약에 실험: 첫날 100만 원을 한 회사에 몰빵했다면? 6곳에 똑같이 나눠 담았다면?
   const cps = room.final.companies.map((c) => c.pct);
   room.final.whatif = { split: cps.reduce((a, b) => a + b, 0) / cps.length, best: Math.max(...cps), worst: Math.min(...cps) };
@@ -1098,20 +1280,27 @@ function finishGame(room) {
 function trade(room, me, co, side, n) {
   const m = room.market[co];
   const cost = n * m.price;
+  const fee = feeOf(room, cost); // 심화 모드: 사고팔 때마다 수수료
+  // 친구들이 사고판 돈: 묶음 상품은 담긴 8개 회사에 똑같이 나눠서 들어가요
+  const flow = (won) => {
+    if (co === 'etf') for (const id of COS) room.market[id].netWon += won / COS.length;
+    else m.netWon += won;
+  };
   const give = (id) => {
     if (me.badges.includes(id)) return;
     me.badges.push(id);
     me.newBadges.push(id);
   };
   if (side === 'buy') {
-    if (cost > me.cash) return { ok: false, error: `현금이 부족해요. (필요 ${won(cost)}, 가진 현금 ${won(me.cash)})` };
+    if (cost + fee > me.cash) return { ok: false, error: `현금이 부족해요. (필요 ${won(cost + fee)}${fee ? ' · 수수료 포함' : ''}, 가진 현금 ${won(me.cash)})` };
     if (!me.ever.has(co)) me.boughtNewToday = true;
     me.ever.add(co);
-    me.cash -= cost;
+    if (co === 'etf') room.etfUsed = true;
+    me.cash -= cost + fee;
     me.hold[co] = (me.hold[co] || 0) + n;
     me.cost[co] = (me.cost[co] || 0) + cost;
     me.dayNet[co] = (me.dayNet[co] || 0) - cost;
-    m.netWon += cost;
+    flow(cost);
     m.buyQty += n;
     me.maxSpread = Math.max(me.maxSpread, heldCount(me));
     give('first');
@@ -1121,7 +1310,7 @@ function trade(room, me, co, side, n) {
     if (n > have) return { ok: false, error: `가진 주식이 ${have}주뿐이에요.` };
     const avg = me.cost[co] / have;
     if (m.price > avg) me.profitToday = true;
-    me.cash += cost;
+    me.cash += cost - fee;
     me.hold[co] = have - n;
     me.cost[co] = Math.max(0, me.cost[co] - avg * n);
     if (!me.hold[co]) {
@@ -1130,12 +1319,15 @@ function trade(room, me, co, side, n) {
     }
     me.dayNet[co] = (me.dayNet[co] || 0) + cost;
     me.soldToday.add(co);
-    m.netWon -= cost;
+    flow(-cost);
     m.sellQty += n;
   } else return { ok: false };
   me.trades++;
   me.dayTrades++;
-  return { ok: true, side, co, qty: n, price: m.price };
+  me.feePaid += fee;
+  me.feeToday += fee;
+  room.feeTotal += fee;
+  return { ok: true, side, co, qty: n, price: m.price, fee };
 }
 function buyHint(room, me) {
   const n = room.today.news.find((x) => x.kind === 'rumor');
@@ -1185,9 +1377,16 @@ function publicState(room) {
         holders: players.filter((p) => (p.hold[c.id] || 0) > 0).length,
         bubble: !!room.bubble?.[c.id],
         buyQty: m.buyQty, sellQty: m.sellQty,
-        pressure: clamp((m.netWon / (Math.max(1, players.length) * room.settings.startCash)) * CROWD_K, -CROWD_MAX, CROWD_MAX),
+        pressure: clamp((m.netWon / (Math.max(1, players.length) * room.settings.startCash)) * CROWD_K, -CROWD_MAX, CROWD_MAX) * R.riskCrowd[c.risk],
+        div: c.div, // 정기 배당금 (0이면 성장 회사)
       };
     }),
+    etf: on(room, 'etf') ? etfState(room, players, live) : null,
+    fee: on(room, 'fee') ? R.fee : 0,
+    on: features(room), // 이번 판에 쓰는 기능
+    divDay: isDivDay(room), // 오늘이 배당일
+    nextDiv: nextDivDay(room), // 다음 배당일 (게임 안에 없으면 null)
+    divDays: !on(room, 'div') ? [] : Array.from({ length: Math.floor(room.settings.days / R.divEvery) }, (_, i) => (i + 1) * R.divEvery), // 이번 판의 배당일
     news: t
       ? t.news.map((n) => ({ id: n.id, kind: n.kind, co: n.co, tag: room.settings.mode === 'adv' && !showTruth && (n.kind === 'company' || n.kind === 'macro') ? 'hidden' : n.tag, title: n.title, body: n.body, think: n.think, key: keyTopic(n), rate: n.rate || undefined, infl: n.infl || undefined, clock: n.clock || undefined, dividend: n.dividend || 0, isTrue: showTruth ? n.isTrue : undefined }))
       : [],
@@ -1206,6 +1405,18 @@ function publicState(room) {
     badges: D.BADGES,
   };
 }
+// 묶음 상품도 회사 카드처럼 보여 줘요 (위험도 대신 '8개 회사 묶음')
+function etfState(room, players, live) {
+  const m = room.market.etf;
+  return {
+    id: 'etf', etf: true, name: D.ETF.name, sector: D.ETF.sector, color: D.ETF.color, risk: 0, riskLabel: '나눠 담기', about: D.ETF.about,
+    price: m.price, prev: m.prev, history: live ? [...m.history, m.price] : m.history,
+    gap: live ? m.gap : 0, gapWhy: [], flash: null,
+    holders: players.filter((p) => (p.hold.etf || 0) > 0).length,
+    bubble: false, buyQty: m.buyQty, sellQty: m.sellQty, pressure: 0,
+    div: Math.round(COS.reduce((s, id) => s + ETF_W[id] * CO[id].div, 0)),
+  };
+}
 function meState(room, p) {
   const rank = ranking(room);
   const me = rank.find((r) => r.p === p);
@@ -1216,7 +1427,8 @@ function meState(room, p) {
     cash: p.cash,
     deposit: p.deposit,
     hold: p.hold,
-    avg: Object.fromEntries(COS.filter((id) => p.hold[id] > 0).map((id) => [id, Math.round(p.cost[id] / p.hold[id])])),
+    avg: Object.fromEntries(HOLD.filter((id) => p.hold[id] > 0).map((id) => [id, Math.round(p.cost[id] / p.hold[id])])),
+    feePaid: p.feePaid || 0,
     total: me ? me.total : totalOf(room, p),
     pct: me ? me.pct : 0,
     bonus: p.bonus || 0,
@@ -1337,7 +1549,12 @@ io.on('connection', (socket) => {
     if (days !== null && room.phase === 'lobby') room.settings.days = days;
     if (days !== null && room.phase !== 'lobby' && room.phase !== 'final') room.settings.days = Math.max(room.day, days);
     if (tradeSec !== null) room.settings.tradeSec = tradeSec;
-    if ((s.mode === 'basic' || s.mode === 'adv') && room.phase === 'lobby') room.settings.mode = s.mode;
+    if ((s.mode === 'basic' || s.mode === 'adv') && room.phase === 'lobby' && s.mode !== room.settings.mode) {
+      room.settings.mode = s.mode;
+      room.settings.on = {}; // 모드를 바꾸면 기능도 그 모드의 기본값으로
+    }
+    // 기능 켜기/끄기 (대기실에서만)
+    if (s.on && typeof s.on === 'object' && room.phase === 'lobby') for (const k of FEATURES) if (typeof s.on[k] === 'boolean') room.settings.on[k] = s.on[k];
     if (startCash !== null && room.phase === 'lobby') {
       room.settings.startCash = startCash;
       for (const p of room.players.values()) resetPlayer(room, p);
@@ -1480,7 +1697,7 @@ io.on('connection', (socket) => {
     const { room, me } = ctx();
     if (!room) return ack({ ok: false, error: '연결이 끊겼어요. 새로 고침해 주세요.' });
     if (room.phase !== 'trade') return ack({ ok: false, error: '지금은 장이 닫혀 있어요. 장이 열리면 사고팔 수 있어요.' });
-    if (!CO[co]) return ack({ ok: false, error: '없는 회사예요.' });
+    if (!CO[co] && !(co === 'etf' && on(room, 'etf'))) return ack({ ok: false, error: '없는 회사예요.' });
     const n = intIn(qty, 1, 100000);
     if (!n) return ack({ ok: false, error: '몇 주인지 정해 주세요.' });
     // 속보로 방금 가격이 바뀌었는데 옛날 가격을 보고 눌렀다면 한 번 더 확인하게 해요
@@ -1499,6 +1716,7 @@ io.on('connection', (socket) => {
     ack = safeAck(ack);
     const { room, me } = ctx();
     if (!room || !room.today || (room.phase !== 'news' && room.phase !== 'trade')) return ack({ ok: false, error: '지금은 쓸 수 없어요.' });
+    if (!on(room, 'hint')) return ack({ ok: false, error: '이번 판에는 소문 확인권이 없어요.' });
     const r = buyHint(room, me);
     ack(r);
     if (r.ok) sendMe(room, me);

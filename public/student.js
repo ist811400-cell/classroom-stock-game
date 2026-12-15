@@ -145,13 +145,14 @@
   let flashTimer = null;
   function showFlash(f) {
     const c = coOf(f.co);
-    const mine = ME?.hold[f.co] || 0;
+    const mine = [f.co, ...(f.also || []).map((x) => x.co)].reduce((s, id) => s + (ME?.hold[id] || 0), 0);
     const pop = $('#flashPop');
     const close = () => { pop.hidden = true; };
     pop.className = `flashpop ${dir(f.pct)}`;
     pop.replaceChildren(
-      el('div', { class: 'fp-h' }, el('b', { text: '⚡ 장중 속보' }), mine ? el('em', { text: `내 주식 ${mine}주!` }) : null, el('button', { type: 'button', class: 'iconbtn', 'aria-label': '닫기', onclick: close }, icon('x'))),
+      el('div', { class: 'fp-h' }, el('b', { text: '⚡ 장중 속보' }), mine ? el('em', { text: '내 주식이 움직여요!' }) : null, el('button', { type: 'button', class: 'iconbtn', 'aria-label': '닫기', onclick: close }, icon('x'))),
       el('div', { class: 'fp-b' }, logo(f.co, 'clogo'), el('div', {}, el('b', { text: f.title }), el('p', { text: f.body }))),
+      f.also?.length ? el('div', { class: 'fp-also' }, f.also.map((x) => el('span', { class: `chg ${dir(x.pct)}` }, logo(x.co, 'rlogo'), `${coOf(x.co).name} ${pct(x.pct)}`))) : null,
       el('div', { class: 'fp-f' }, el('span', { class: `chg ${dir(f.pct)}`, text: `${c.name} ${arrow(f.pct)} ${pct(f.pct)}` }), el('button', { type: 'button', class: 'btn sm', onclick: () => { close(); openSheet(f.co); } }, '보러 가기'))
     );
     pop.hidden = false;
@@ -223,9 +224,11 @@
   }
 
   // ───────────────────── 그리기 ─────────────────────
-  const coOf = (id) => S.companies.find((c) => c.id === id);
+  const coOf = (id) => (id === 'etf' ? S.etf : S.companies.find((c) => c.id === id));
+  const items = () => (S.etf ? [...S.companies, S.etf] : S.companies); // 살 수 있는 것: 회사들 + 묶음 상품(심화)
+  const feeOf = (cost) => Math.round((cost * (S.fee || 0)) / 100); // 심화 모드 거래 수수료
   function stockValue() {
-    return S.companies.reduce((s, c) => s + (ME.hold[c.id] || 0) * c.price, 0);
+    return items().reduce((s, c) => s + (ME.hold[c.id] || 0) * c.price, 0);
   }
 
   // 누르는 도중에 화면을 다시 그리면 버튼이 바뀌어 터치가 씹혀요. 손을 뗄 때까지 미뤄요.
@@ -250,7 +253,7 @@
     }
     drawHud();
     drawWallet();
-    const key = `${S.phase}:${S.day}:${revealing()}:${S.phase === 'result' && ME.dayResult?.day}`;
+    const key = `${S.phase}:${S.day}:${revealing()}:${S.phase === 'result' && ME.dayResult?.day}:${S.mode}:${JSON.stringify(S.on)}`;
     if (key !== layoutKey) {
       layoutKey = key;
       buildLayout(revealing());
@@ -387,7 +390,7 @@
     const cnt = $('#playerCount');
     if (cnt) cnt.textContent = `지금 ${S.playerCount}명 입장`;
     const ml = $('#modeLine');
-    if (ml) ml.hidden = S.mode !== 'adv';
+    if (ml) ml.replaceWith(modeLine());
     const gt = $('#goalText');
     if (gt) gt.textContent = goalText();
   }
@@ -464,17 +467,17 @@
       step('/img/fx/news.png', '① 아침 뉴스', '회사 소식을 읽고 어느 회사가 오를지 생각해요. 소문은 거짓일 수도 있어요!'),
       step('/img/fx/stocks.png', '② 장 열림', '주식을 사면 그 회사의 주인(주주)이 돼요. 좋은 소식은 아침 가격에 이미 들어가 있기도 해요. 장 중간에 ⚡ 속보도 나와요!'),
       step('/img/fx/coins.gif', '③ 장 마감', '뉴스와 친구들의 사고팔기에 따라 주가가 바뀌어요. 많이 사면 오르고, 많이 팔면 내려요. 결과는 TV 발표가 끝나면 나와요.'),
-      step('/img/fx/gift.png', '④ 보너스', `퀴즈를 맞히면 2만 원, 미션을 성공하면 3만 원! 예금은 매일 ${S.depositRate}% 이자가 붙어요.`),
+      step('/img/fx/gift.png', S.on?.div ? '④ 배당금과 보너스' : '④ 보너스', `${S.on?.div ? `🎁 배당 회사는 배당일(${S.divDays.length ? S.divDays.map((d) => `${d}일째`).join(', ') : '이번 판은 없어요'}) 장 마감 때 주주에게 배당금을 나눠 줘요. 배당이 없는 🚀 성장 회사는 좋은 소식에 크게 뛰어요. ` : ''}퀴즈를 맞히면 2만 원, 미션을 성공하면 3만 원! 예금은 매일 ${S.depositRate}% 이자가 붙어요.`),
       step('/img/fx/crown.png', '⭐ 오늘의 투자왕', `하루 수익률 1·2·3등은 별 3·2·1개! 그리고 ${S.boostDay}일째부터 순위가 아래쪽이면 🔥 역전 찬스로 보너스가 2배예요.`),
       el('div', { class: 'goalline' }, el('b', { text: '🎯 투자 성공 기준: 물가를 이겨라!' }), el('span', { id: 'goalText', text: goalText() })),
-      el('div', { id: 'modeLine', class: 'modeline', hidden: S.mode !== 'adv' }, el('b', { text: '🌦️ 심화 모드' }), el('span', { text: '① 뉴스에 좋은/나쁜 표시가 없어요. 직접 판단해요! ② 🕐 경제 시계가 하루 한 칸까지 돌아요(경기 ↑ → 물가 ↑ → 금리 ↑ → 경기 ↓ → 금리 ↓). 칸마다 예금 이자와 물가 속도가 달라지고, 위험도(●)가 높은 회사일수록 크게 움직여요. ③ 다 같이 한 회사만 계속 사면 거품이 생겨서 갑자기 꺼질 수 있어요!' })),
+      modeLine(),
       el('p', { class: 'colornote' }, el('span', { class: 'up' }, '▲ 빨강 = 올랐어요'), el('span', { class: 'down' }, '▼ 파랑 = 내렸어요')),
       el('p', { id: 'playerCount', class: 'muted center' })
     );
   }
 
   // ── 뉴스 ──
-  const TAG = { good: ['좋은 소식', 'good'], bad: ['나쁜 소식', 'bad'], rumor: ['소문 (확인 안 됨)', 'rumor'], hidden: ['좋을까? 나쁠까? 직접 판단!', 'hidden'], mixed: ['좋은 점 + 나쁜 점', 'mixed'], bubble: ['🫧 거품 경고', 'bubble'] };
+  const TAG = { div: ['배당 소식', 'div'], good: ['좋은 소식', 'good'], bad: ['나쁜 소식', 'bad'], rumor: ['소문 (확인 안 됨)', 'rumor'], hidden: ['좋을까? 나쁠까? 직접 판단!', 'hidden'], mixed: ['좋은 점 + 나쁜 점', 'mixed'], bubble: ['🫧 거품 경고', 'bubble'] };
   function newsSection(compact = false) {
     const box = el('section', { class: `newsbox${compact ? ' compact' : ''}` }, el('h3', { class: 'sec-h' }, img('/img/fx/news.png', 'hico'), `오늘의 뉴스`, el('small', { text: compact ? '다시 보기' : '꼭 읽어 봐요' })));
     for (const n of S.news) {
@@ -492,13 +495,21 @@
           compact ? null : el('p', { text: n.body }),
           n.dividend ? el('p', { class: 'div' }, icon('gift'), `장이 끝날 때 이 주식을 가지고 있으면 1주당 ${won(n.dividend)}을 받아요!`) : null,
           compact ? null : el('p', { class: 'think' }, icon('lightbulb'), n.think),
-          n.kind === 'rumor' && (S.phase === 'news' || S.phase === 'trade') ? el('div', { id: 'hintBox', class: 'hintbox' }) : null
+          n.kind === 'rumor' && S.on?.hint && (S.phase === 'news' || S.phase === 'trade') ? el('div', { id: 'hintBox', class: 'hintbox' }) : null
         )
       );
     }
     return box;
   }
   // 소문 확인권: 돈을 조금 내고 소문이 어디서 나왔는지 알아봐요
+  // 심화 모드 규칙과 이번 판에 켠 기능(묶음 상품·수수료·배당락)
+  function modeLine() {
+    const adv = S.mode === 'adv';
+    const extra = [S.on?.etf && '🧺 묶음 상품(ETF)으로 8개 회사에 한 번에 나눠 투자할 수 있어요.', S.on?.fee && `🧾 사고팔 때마다 거래 수수료(${S.fee}%)가 붙어요.`, adv && S.on?.div && '🎁 배당금을 준 다음 날 아침에는 그만큼 주가가 내려서 시작해요(배당락).'].filter(Boolean);
+    const rules = [...(adv ? ['뉴스에 좋은/나쁜 표시가 없어요. 직접 판단해요!', '🕐 경제 시계가 하루 한 칸까지 돌아요(경기 ↑ → 물가 ↑ → 금리 ↑ → 경기 ↓ → 금리 ↓). 칸마다 예금 이자와 물가 속도가 달라지고, 위험도(●)가 높은 회사일수록 크게 움직여요.', '다 같이 한 회사만 계속 사면 거품이 생겨서 갑자기 꺼질 수 있어요!'] : []), ...extra];
+    const nums = '①②③④⑤⑥⑦⑧';
+    return el('div', { id: 'modeLine', class: 'modeline', hidden: !rules.length }, el('b', { text: adv ? '🌦️ 심화 모드' : '➕ 이번 판 추가 규칙' }), el('span', { text: rules.map((t, i) => `${nums[i]} ${t}`).join(' ') }));
+  }
   function drawHint(box) {
     const k = ME.hint ? 'used' : 'open';
     if (box.dataset.k === k) return;
@@ -585,8 +596,8 @@
   // ── 회사 목록 ──
   function marketSection(preview) {
     const box = el('section', { class: 'market' }, el('h3', { class: 'sec-h' }, img('/img/fx/stocks.png', 'hico'), '투자할 수 있는 회사들', el('small', { text: S.phase === 'trade' ? '눌러서 사고팔기' : preview ? '어떤 회사가 있을까?' : '눌러서 자세히 보기' })));
-    for (const c of S.companies) {
-      const card = el('button', { type: 'button', class: 'co-card', 'data-co': c.id, '--c': c.color, onclick: () => openSheet(c.id) });
+    for (const c of items()) {
+      const card = el('button', { type: 'button', class: `co-card${c.etf ? ' etfcard' : ''}`, 'data-co': c.id, '--c': c.color, onclick: () => openSheet(c.id) });
       box.append(card);
       fillCoCard(card, c);
     }
@@ -601,15 +612,16 @@
     const marks = live || S.phase === 'news' ? T.newsMarks(S.news, c.id) : [];
     const prevPrice = card.dataset.price ? Number(card.dataset.price) : null;
     card.replaceChildren(
-      el('div', { class: 'cc-l' }, logo(c.id, 'clogo'), el('div', {}, el('b', { text: c.name }), c.bubble ? el('em', { class: 'bubchip', text: '🫧 거품 주의' }) : null, el('small', {}, c.sector, ' · 위험 ', el('span', { class: `risk r${c.risk}`, text: '●'.repeat(c.risk) + '○'.repeat(4 - c.risk) })))),
+      el('div', { class: 'cc-l' }, logo(c.id, 'clogo'), el('div', {}, el('b', { text: c.name }), c.bubble ? el('em', { class: 'bubchip', text: '🫧 거품 주의' }) : null, c.etf ? el('small', { text: '8개 회사에 한 번에 나눠 담기' }) : el('small', {}, c.sector, ' · 위험 ', el('span', { class: `risk r${c.risk}`, text: '●'.repeat(c.risk) + '○'.repeat(4 - c.risk) })))),
       el('div', { class: 'cc-m' }, spark(c.history, { w: 90, h: 34 })),
       el('div', { class: 'cc-r' }, el('b', { class: 'price', text: num(c.price) }), el('span', { class: `chg ${dir(d)}`, text: c.history.length < 2 ? '첫날' : live && !d ? '시작 가격' : `${live && c.flash ? '⚡' : ''}${arrow(d)} ${pct(p)}` })),
       el(
         'div',
         { class: 'cc-b' },
         ...marks,
+        divChip(c),
         live && Math.abs(c.gap) >= 0.5 ? el('span', { class: 'gapchip', title: '어제 마감 가격에서 오늘 아침 가격까지' }, '🌙 밤사이 ', el('b', { class: dir(c.gap), text: pct(c.gap) })) : null,
-        el('span', { class: 'holders' }, icon('users-three'), `주주 ${c.holders}명`),
+        el('span', { class: 'holders' }, icon('users-three'), `${c.etf ? '가진 친구' : '주주'} ${c.holders}명`),
         S.phase === 'trade' ? pressureBar(c.pressure) : null,
         mine ? el('span', { class: 'mine' }, `내 주식 ${mine}주`, ME.avg[c.id] ? el('em', { class: dir(c.price - ME.avg[c.id]), text: ` ${pct(((c.price - ME.avg[c.id]) / ME.avg[c.id]) * 100)}` }) : null) : null
       )
@@ -617,6 +629,13 @@
     card.classList.toggle('owned', mine > 0);
     if (prevPrice !== null && prevPrice !== c.price) T.bump(card);
     card.dataset.price = c.price;
+  }
+  // 🎁 배당 회사 / 🚀 성장 회사 (배당일에는 반짝)
+  function divChip(c) {
+    if (!S.on?.div) return null;
+    if (c.etf) return el('span', { class: `divchip${S.divDay ? ' today' : ''}`, title: '담긴 회사들이 주는 배당금' }, `🎁 배당 1개당 약 ${num(c.div)}원`);
+    if (!c.div) return el('span', { class: 'divchip grow', title: '번 돈을 다시 연구에 써서 배당금이 없어요' }, '🚀 성장 회사 · 배당 없음');
+    return el('span', { class: `divchip${S.divDay ? ' today' : ''}`, title: '배당일 장 마감 때 1주당 받는 돈' }, `🎁 배당 1주 ${num(c.div)}원${S.divDay ? ' · 오늘!' : ''}`);
   }
   function pressureBar(v) {
     const w = Math.min(50, Math.abs(v) * 12.5);
@@ -738,9 +757,10 @@
     setTimeout(() => countUp(totalEl, 0, r.diff, 1200, (v) => `${signed(v)}원`), 50);
     const line = (src, text, v, cls, rowCls = '') => el('li', { class: rowCls }, typeof src === 'string' ? img(src, 'rlogo') : src, el('span', { text }), el('b', { class: cls, text: v }));
     // 투자로 번 돈과 보너스를 나눠서 보여 줘요
-    const inv = r.stocks.map((s) => line(logo(s.co, 'rlogo'), `${coOf(s.co).name} ${s.qty ? `${s.qty}주` : '(모두 팔았어요)'}`, `${signed(s.diff)}원`, dir(s.diff)));
+    const inv = r.stocks.map((s) => line(logo(s.co, 'rlogo'), `${coOf(s.co).name} ${s.qty ? `${s.qty}${s.co === 'etf' ? '개' : '주'}` : '(모두 팔았어요)'}`, `${signed(s.diff)}원`, dir(s.diff)));
     if (r.interest) inv.push(line('/img/co/bank.png', '예금 이자', `+${num(r.interest)}원`, 'up'));
-    for (const it of r.items) inv.push(line('/img/fx/gift.png', `${coOf(it.co).name} 배당금`, `+${num(it.dividend)}원`, 'up'));
+    for (const it of r.items) inv.push(line('/img/fx/gift.png', `🎁 ${coOf(it.co).name} 배당금${it.per ? ` (${num(it.per)}원 × ${it.qty}주)` : ''}`, `+${num(it.dividend)}원`, 'up'));
+    if (r.fee) inv.push(line('/img/fx/coins.gif', '🧾 거래 수수료 (오늘 사고판 것)', `${signed(-r.fee)}원`, 'down'));
     if (r.hintCost) inv.push(line('/img/fx/megaphone.png', '소문 확인권', `${signed(-r.hintCost)}원`, 'down'));
     if (!r.stocks.length) inv.unshift(el('li', { class: 'miss' }, icon('info'), el('span', { text: '가진 주식이 없어서 주가 변화의 영향을 받지 않았어요.' })));
     const bon = [];
@@ -772,6 +792,7 @@
     const quiet = res.changes.filter((c) => !c.reasons.length);
     for (const n of res.notes) box.append(el('div', { class: `note ${n.k}` }, el('b', { text: n.t }), el('span', { text: n.d })));
     for (const c of told) box.append(el('div', { class: `pr ${dir(c.pct)}` }, head(c), whyTags(c), ...c.reasons.map((t) => el('p', { text: t }))));
+    if (res.etf && S.etf) box.append(el('div', { class: `pr etfrow ${dir(res.etf.pct)}` }, head({ ...res.etf, reasons: [] }), el('p', { text: '🧺 묶음 상품은 담긴 8개 회사의 가격을 따라 움직여요. 한 회사가 크게 떨어져도 나머지가 받쳐 줘서 덜 흔들려요.' })));
     if (quiet.length)
       box.append(
         el('p', { class: 'quiet-h' }, el('b', { text: '회사 소식 없이 움직인 곳' }), el('small', { text: `${quiet.some((c) => c.tags.some((t) => t.k === 'macro')) ? '오늘은 경제 뉴스가 모든 회사를 함께 움직였어요.' : '특별한 소식이 없어도 주가는 날마다 조금씩 출렁여요.'}` })),
@@ -930,7 +951,8 @@
         el('b', { text: me.beat ? '🎉 물가를 이겼어요!' : '😢 물가를 못 이겼어요' }),
         el('div', { class: 'cvrow' }, el('span', {}, el('small', { text: '📈 내 투자' }), el('b', { class: dir(me.inv), text: pct(me.inv) })), el('i', { text: me.beat ? '>' : '<' }), el('span', {}, el('small', { text: '🍜 물가' }), el('b', { text: pct(f.cpi.pct) }))),
         el('small', { text: `라면 한 봉지 ${num(f.cpi.start)}원 → ${num(f.cpi.now)}원. 예금만 했다면 ${pct(f.cpi.depositOnly)}. 퀴즈·미션 보너스 ${wonKo(me.bonus)}은 빼고 계산했어요. 우리 반 ${f.list.length}명 중 ${f.cpi.beat}명이 물가를 이겼어요.` })
-      ) : null
+      ) : null,
+      f.fee ? el('p', { class: 'feesum' }, '🧾 내가 낸 거래 수수료 ', el('b', { text: won(ME.feePaid) }), el('small', { text: ` · 우리 반 모두 ${won(f.fee.total)}. 자주 사고팔수록 수수료가 쌓여요.` })) : null
     );
     add(
       all,
@@ -953,7 +975,7 @@
     return el(
       'div',
       { class: 'whatif' },
-      el('h4', {}, '만약에… 첫날 100만 원을 전부 한 회사에 넣었다면?'),
+      el('h4', {}, `만약에… 첫날 100만 원을 전부 한 회사에 넣었다면?${S.on?.div ? ' (받은 배당금까지)' : ''}`),
       el('div', { class: 'wbars' }, rows.map((r) => el('div', { class: `wb${r.split ? ' split' : ''}` }, r.co ? logo(r.co, 'wlogo') : el('span', { class: 'wlogo', text: '🧺' }), el('span', { class: 'wl', text: r.label }), el('span', { class: 'wtrack' }, el('i', { class: dir(r.v), style: { width: `${(Math.abs(r.v) / maxAbs) * 50}%`, [r.v >= 0 ? 'left' : 'right']: '50%' } })), el('b', { class: dir(r.v), text: pct(r.v) })))),
       el('p', { class: 'muted', text: '1등 회사를 미리 알았다면 몰빵이 최고예요. 하지만 아무도 미리 알 수 없어요! 나눠 담으면 1등은 못 해도 꼴찌 회사의 큰 손해는 피할 수 있어요.' })
     );
@@ -991,7 +1013,7 @@
 
   function maxQty() {
     const c = coOf(sheetCo);
-    return sheetSide === 'buy' ? Math.floor(ME.cash / c.price) : ME.hold[sheetCo] || 0;
+    return sheetSide === 'buy' ? Math.floor(ME.cash / (c.price * (1 + (S.fee || 0) / 100))) : ME.hold[sheetCo] || 0;
   }
   function drawSheet() {
     const c = coOf(sheetCo);
@@ -1002,6 +1024,7 @@
     const max = maxQty();
     sheetQty = Math.max(1, Math.min(sheetQty, Math.max(1, max)));
     const cost = sheetQty * c.price;
+    const fee = feeOf(cost);
     const d = c.price - c.prev;
     sheetPrice = c.price;
     const live = open && Math.abs(c.gap) >= 0.5;
@@ -1010,11 +1033,11 @@
     const body = $('#sheetBody');
     body.className = open ? 'sh-body open' : 'sh-body';
     const step = (delta, label) => el('button', { type: 'button', class: 'stepb', onclick: () => { sheetQty = Math.max(1, Math.min(Math.max(1, max), sheetQty + delta)); SFX.play('tap'); drawSheet(); } }, label);
-    const after = sheetSide === 'buy' ? ME.cash - cost : ME.cash + cost;
+    const after = sheetSide === 'buy' ? ME.cash - cost - fee : ME.cash + cost - fee;
     const can = open && max >= 1 && sheetQty <= max;
     const parts = [
-      el('div', { class: 'sh-head', '--c': c.color }, logo(c.id, 'shlogo'), el('div', {}, el('h2', { id: 'sheetTitle', text: c.name }), el('small', {}, `${c.sector} · 위험 ${c.riskLabel}`)), el('div', { class: 'sh-price' }, el('b', { text: won(c.price) }), el('span', { class: `chg ${dir(d)}`, text: c.history.length < 2 ? '첫날 가격' : open ? (d ? `오늘 아침보다 ${arrow(d)} ${pct((d / c.prev) * 100)}` : '오늘 시작 가격') : `${S.phase === 'news' ? '어제' : '오늘'} 장중 ${arrow(d)} ${pct((d / c.prev) * 100)}` }))),
-      el('div', { class: 'sh-mine' }, mine ? el('span', {}, `내 주식 `, el('b', { text: `${mine}주` }), ` · 평균 ${won(avgP)}에 샀어요 · `, el('b', { class: dir(c.price - avgP), text: `${signed((c.price - avgP) * mine)}원` })) : el('span', { text: '아직 이 회사 주식이 없어요.' }), el('span', {}, icon('users-three'), ` 주주 ${c.holders}명`)),
+      el('div', { class: 'sh-head', '--c': c.color }, logo(c.id, 'shlogo'), el('div', {}, el('h2', { id: 'sheetTitle', text: c.name }), el('small', {}, c.etf ? c.sector : `${c.sector} · 위험 ${c.riskLabel}`)), el('div', { class: 'sh-price' }, el('b', { text: won(c.price) }), el('span', { class: `chg ${dir(d)}`, text: c.history.length < 2 ? '첫날 가격' : open ? (d ? `오늘 아침보다 ${arrow(d)} ${pct((d / c.prev) * 100)}` : '오늘 시작 가격') : `${S.phase === 'news' ? '어제' : '오늘'} 장중 ${arrow(d)} ${pct((d / c.prev) * 100)}` }))),
+      el('div', { class: 'sh-mine' }, mine ? el('span', {}, `내 주식 `, el('b', { text: `${mine}${c.etf ? '개' : '주'}` }), ` · 평균 ${won(avgP)}에 샀어요 · `, el('b', { class: dir(c.price - avgP), text: `${signed((c.price - avgP) * mine)}원` })) : el('span', { text: c.etf ? '아직 묶음 상품이 없어요.' : '아직 이 회사 주식이 없어요.' }), el('span', {}, icon('users-three'), ` ${c.etf ? '가진 친구' : '주주'} ${c.holders}명`)),
       news.length || live || flash
         ? el(
             'div',
@@ -1029,19 +1052,28 @@
             'div',
             { class: 'trade' },
             el('div', { class: 'tabs', role: 'tablist' }, ['buy', 'sell'].map((sd) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(sheetSide === sd), class: `tab ${sd}${sheetSide === sd ? ' on' : ''}`, onclick: () => { sheetSide = sd; sheetQty = 1; SFX.play('tap'); drawSheet(); } }, sd === 'buy' ? '사기' : '팔기'))),
-            el('div', { class: 'qty' }, step(-10, '−10'), step(-1, '−'), el('b', { class: 'qn' }, `${sheetQty}`, el('small', { text: '주' })), step(1, '+'), step(10, '+10')),
-            el('div', { class: 'qtyq' }, el('button', { type: 'button', class: 'btn sec sm', disabled: max < 1, onclick: () => { sheetQty = Math.max(1, Math.floor(max / 2)); drawSheet(); } }, '절반'), el('button', { type: 'button', class: 'btn sec sm', disabled: max < 1, onclick: () => { sheetQty = Math.max(1, max); drawSheet(); } }, `최대 ${max}주`)),
-            el('div', { class: 'calc' }, el('span', { text: `${num(c.price)}원 × ${sheetQty}주 =` }), el('b', { text: won(cost) })),
+            el('div', { class: 'qty' }, step(-10, '−10'), step(-1, '−'), el('b', { class: 'qn' }, `${sheetQty}`, el('small', { text: c.etf ? '개' : '주' })), step(1, '+'), step(10, '+10')),
+            el('div', { class: 'qtyq' }, el('button', { type: 'button', class: 'btn sec sm', disabled: max < 1, onclick: () => { sheetQty = Math.max(1, Math.floor(max / 2)); drawSheet(); } }, '절반'), el('button', { type: 'button', class: 'btn sec sm', disabled: max < 1, onclick: () => { sheetQty = Math.max(1, max); drawSheet(); } }, `최대 ${max}${c.etf ? '개' : '주'}`)),
+            el('div', { class: 'calc' }, el('span', { text: `${num(c.price)}원 × ${sheetQty}${c.etf ? '개' : '주'} =` }), el('b', { text: won(cost) })),
+            S.fee ? el('p', { class: 'feeline' }, `🧾 거래 수수료 ${S.fee}% `, el('b', { text: `−${won(fee)}` }), el('small', { text: ' 사고팔 때마다 내요' })) : null,
             el('p', { class: 'aftercash' }, `${sheetSide === 'buy' ? '사고 나면' : '팔고 나면'} 현금 `, el('b', { class: after < 0 ? 'down' : '', text: won(after) })),
             el('div', { class: 'sh-go' },
             max < 1 ? el('p', { class: 'warnline', text: sheetSide === 'buy' ? '현금이 부족해서 1주도 살 수 없어요.' : '팔 주식이 없어요.' }) : null,
-            el('button', { type: 'button', class: `btn big full ${sheetSide}`, disabled: !can, onclick: doTrade }, icon(sheetSide === 'buy' ? 'hand-coins' : 'coins'), sheetSide === 'buy' ? `${sheetQty}주 사기` : `${sheetQty}주 팔기`))
+            el('button', { type: 'button', class: `btn big full ${sheetSide}`, disabled: !can, onclick: doTrade }, icon(sheetSide === 'buy' ? 'hand-coins' : 'coins'), `${sheetQty}${c.etf ? '개' : '주'} ${sheetSide === 'buy' ? '사기' : '팔기'}`))
           )
         : el('p', { class: 'closed' }, icon('lock'), S.phase === 'news' ? '아직 장이 열리지 않았어요. 뉴스를 읽고 기다려요!' : '지금은 장이 닫혀 있어요.'),
-      el('div', { class: 'sh-more' }, el('div', { class: 'sh-chart' }, spark(c.history, { w: 320, h: 70, dots: true }), el('small', { text: `지금까지의 주가 (${c.history.length}개)` })), el('p', { class: 'about', text: c.about })),
+      el('div', { class: 'sh-more' }, el('div', { class: 'sh-chart' }, spark(c.history, { w: 320, h: 70, dots: true }), el('small', { text: `지금까지의 ${c.etf ? '값' : '주가'} (${c.history.length}개)` })), el('p', { class: 'about', text: c.about }), divInfo(c)),
     ];
     body.replaceChildren(...parts.filter(Boolean));
     T.hydrateIcons(body);
+  }
+  // 배당 이야기: 배당 회사는 언제 얼마를, 성장 회사는 왜 없는지
+  function divInfo(c) {
+    if (!S.on?.div) return null;
+    const when = S.nextDiv ? `다음 배당일: ${S.nextDiv}일째 장 마감${S.nextDiv === S.day ? ' (오늘!)' : ''}` : '이번 판에는 배당일이 더 없어요.';
+    if (c.etf) return el('div', { class: 'divinfo' }, el('b', { text: '🎁 배당금' }), el('span', { text: `담긴 회사들이 배당금을 주면 묶음 상품 1개당 약 ${won(c.div)}을 받아요. ${when}` }));
+    if (!c.div) return el('div', { class: 'divinfo grow' }, el('b', { text: '🚀 성장 회사' }), el('span', { text: '번 돈을 다시 연구에 써서 배당금이 없어요. 대신 회사가 크게 자라면 주가가 많이 오를 수 있어요. 좋은 소식이 나오면 크게 뛰지만, 그만큼 크게 떨어지기도 해요.' }));
+    return el('div', { class: 'divinfo' }, el('b', { text: '🎁 배당 회사' }), el('span', { text: `배당일 장이 끝날 때 1주당 ${won(c.div)}을 받아요. ${when}${S.mode === 'adv' ? ' 배당금을 준 다음 날 아침에는 그만큼 주가가 내려서 시작해요(배당락).' : ''}` }));
   }
   let busy = false;
   function doTrade(e) {
@@ -1057,8 +1089,9 @@
       }
       const co = coOf(r.co);
       SFX.play(r.side === 'buy' ? 'buy' : 'sell');
-      T.floatAt(btn, r.side === 'buy' ? `−${num(r.qty * r.price)}원` : `+${num(r.qty * r.price)}원`, r.side === 'buy' ? 'neg' : 'pos');
-      T.toast(r.side === 'buy' ? `${co.name} ${r.qty}주를 샀어요! 이제 주주예요.` : `${co.name} ${r.qty}주를 팔았어요.`);
+      const unit = r.co === 'etf' ? '개' : '주';
+      T.floatAt(btn, r.side === 'buy' ? `−${num(r.qty * r.price + (r.fee || 0))}원` : `+${num(r.qty * r.price - (r.fee || 0))}원`, r.side === 'buy' ? 'neg' : 'pos');
+      T.toast(`${r.side === 'buy' ? `${co.name} ${r.qty}${unit}를 샀어요!${r.co === 'etf' ? ' 8개 회사에 나눠 담았어요.' : ' 이제 주주예요.'}` : `${co.name} ${r.qty}${unit}를 팔았어요.`}${r.fee ? ` (수수료 ${won(r.fee)})` : ''}`);
       sheetQty = 1;
       setTimeout(closeSheet, 450);
     });
