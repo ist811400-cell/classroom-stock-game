@@ -340,6 +340,8 @@ const nextDivDay = (room) => {
   return d <= room.settings.days ? d : null;
 };
 // 거래 수수료 (원 단위로 반올림, 선생님이 켰을 때만)
+// 심화 모드: 며칠째 계속 몰려 사면 "다들 사니까 나도!" 하는 사람이 늘어서 몰려 사기의 힘이 커져요
+const crowdBoost = (room, m) => (room.settings.mode === 'adv' && m.netWon > 0 ? 1 + R.hypeBoost * Math.min(2, m.buyStreak) : 1);
 const feeOf = (room, cost) => (on(room, 'fee') ? Math.round((cost * R.fee) / 100) : 0);
 const activePlayers = (room) => [...room.players.values()];
 
@@ -525,7 +527,9 @@ function pickNews(room) {
     news.push({
       id: `b-${co}-${room.day}`, kind: 'bubble', co, tag: 'bubble', eff: [0, 0], why: '',
       title: `${name} 주가, 며칠 만에 +${b.rise}%! 혹시 "거품"?`,
-      body: `우리 반 친구들이 계속 사서 ${name} 주가가 짧은 시간에 크게 올랐어요. 회사가 정말 그만큼 좋아진 걸까요, 아니면 "다들 사니까 나도!" 하고 따라 산 걸까요?`,
+      body: b.cause === 'crowd'
+        ? `우리 반 친구들이 며칠째 ${name} 주식을 계속 몰려 사서 주가가 짧은 시간에 크게 올랐어요. 회사가 정말 그만큼 좋아진 걸까요, 아니면 "다들 사니까 나도!" 하고 따라 산 걸까요?`
+        : `좋은 소식에 ${name} 주가가 크게 오르자, 우리 반 친구들도 "더 오를 거야!" 하며 계속 따라 샀어요. 그 소식이 정말 이만큼의 값어치일까요, 아니면 기대가 너무 부풀었을까요?`,
       think: '거품은 언제 꺼질지 아무도 몰라요. 계속 들고 있을까, 팔까?',
     });
   }
@@ -609,12 +613,30 @@ function overnight(room) {
     let gap = 0;
     // 어제 친구들이 몰려서 오른(내린) 만큼은 아침에 제자리로 돌아와요 (발표 날 회사는 선반영과 헷갈리지 않게 빼요)
     const isRv = isRevealDay(room) && room.plan.preview.co === c.id;
+    const adv = room.settings.mode === 'adv';
     if (Math.abs(m.lastCrowd) >= 0.5 && !isRv) {
-      gap -= m.lastCrowd;
-      m.gapTags.push(m.lastCrowd > 0 ? '어제 몰린 만큼 제자리' : '어제 판 만큼 제자리');
-      m.gapWhy.push(m.lastCrowd > 0 ? '어제 친구들이 몰려 사서 올랐던 만큼 아침에 제자리로 돌아왔어요.' : '어제 친구들이 많이 팔아서 내렸던 만큼 아침에 제자리로 돌아왔어요.');
+      if (adv && m.lastCrowd > 0 && m.buyStreak >= 2) {
+        // 심화 모드: 이틀 넘게 계속 몰려 사면 열기가 식지 않아요. 어제 몰려서 오른 만큼이 그대로 남아 쌓여요.
+        m.hype = (m.hype || 0) + m.lastCrowd;
+        m.gapTags.push('🔥 따라 사기 열기');
+        m.gapWhy.push(`친구들이 ${m.buyStreak}일째 계속 몰려 사서 "다들 사니까 나도!" 하는 열기가 식지 않았어요. 어제 오른 만큼이 제자리로 돌아오지 않았어요.`);
+      } else {
+        gap -= m.lastCrowd;
+        m.gapTags.push(m.lastCrowd > 0 ? '어제 몰린 만큼 제자리' : '어제 판 만큼 제자리');
+        m.gapWhy.push(m.lastCrowd > 0 ? '어제 친구들이 몰려 사서 올랐던 만큼 아침에 제자리로 돌아왔어요.' : '어제 친구들이 많이 팔아서 내렸던 만큼 아침에 제자리로 돌아왔어요.');
+      }
     }
     m.lastCrowd = 0;
+    // 몰려 사기가 멈추면 쌓였던 열기가 조금씩 식어요 (거품 경고 중에는 꺼질 때 한꺼번에 빠져요)
+    if (m.hype > 0 && m.buyStreak === 0 && !room.bubble[c.id]) {
+      const cool = m.hype >= 1 ? m.hype * R.hypeCool : m.hype;
+      m.hype -= cool;
+      if (cool >= 0.5) {
+        gap -= cool;
+        m.gapTags.push('열기가 식었어요');
+        m.gapWhy.push('친구들이 더 이상 몰려 사지 않아서, 따라 사기 열기로 올랐던 가격이 조금 식었어요.');
+      }
+    }
     // 심화 모드: 어제 배당금을 준 만큼 회사의 돈이 줄어서 주가도 그만큼 내려서 시작해요 (배당락)
     if (room.exdiv?.[c.id]) {
       gap -= (room.exdiv[c.id] / m.yclose) * 100;
@@ -858,8 +880,8 @@ function closeMarket(room) {
     let eff = mine.reduce((s, n) => s + n.rest, 0) + exs.reduce((s, x) => s + x.rest[c.id], 0) + m.macroRest + (shock ? between(shock.eff) * sk : 0) + grow;
     const noise = gauss() * c.vol * (isRv ? 0.25 : mine.length || exs.length ? 0.45 : 0.7);
     // 친구들이 몰려 사고팔면 움직여요. 크고 안정된 회사(위험 낮음)는 잘 안 움직이고, 작고 위험한 회사는 크게 움직여요.
-    let crowd = clamp((m.netWon / classMoney) * CROWD_K, -CROWD_MAX, CROWD_MAX) * R.riskCrowd[c.risk];
-    // 거품: 경고 다음 날부터 매일 꺼질 수 있어요 (40% → 70% → 100%).
+    let crowd = clamp((m.netWon / classMoney) * CROWD_K, -CROWD_MAX, CROWD_MAX) * R.riskCrowd[c.risk] * crowdBoost(room, m);
+    // 거품: 경고 뉴스가 나온 날 장 마감부터 매일 꺼질 수 있어요 (40% → 70% → 100%).
     // 친구들이 팔기 시작하면(파는 쪽이 많으면) 그날 바로 꺼져요. 먼저 판 친구는 빠져나가고, 남은 친구가 손해를 봐요.
     const bub = room.bubble[c.id];
     let pop = false;
@@ -876,7 +898,7 @@ function closeMarket(room) {
     if (isPv) pct = Math.max(pct, 1, vs(2));
     if (isRv) pct = pv.beat ? Math.max(pct, 3, vs(3)) : Math.min(pct, -2, vs(-2));
     if (shock) pct = Math.min(pct, -10 * sk, vs(-8 * sk)); // 깜짝 속보는 확실히 크게 떨어져요
-    if (pop) pct = Math.min(pct, -12, vs(-12)); // 거품이 꺼지면 한꺼번에 무너져요
+    if (pop) pct = Math.min(pct, -12, vs(-12), -((m.hype || 0) + 6)); // 거품이 꺼지면 한꺼번에 무너져요 (따라 사기 열기로 오른 만큼은 모두 빠져요)
     const from = m.open;
     const to = inLimit(m, m.price * (1 + pct / 100));
     const realPct = ((to - from) / from) * 100; // 오늘 시작 가격 → 마감
@@ -935,7 +957,7 @@ function closeMarket(room) {
     } else if (bub && bub.day < room.day) tags.push({ k: 'key', t: '🫧 거품 경고 중' });
     // 경제 뉴스만으로 밤사이 움직인 것은 모든 회사가 똑같으니 '경제 뉴스' 이름표 하나로 충분해요
     const onlyMacro = m.gapTags.length === 1 && m.gapTags[0] === '경제 뉴스 미리 반영' && Math.abs(mEff) >= 0.5;
-    if (Math.abs(m.gap) >= 0.5 && !onlyMacro) tags.push({ k: 'gap', t: `🌙 밤사이 ${plus(m.gap)}${m.gapTags.length ? ` (${m.gapTags.join(', ')})` : ''}` });
+    if ((Math.abs(m.gap) >= 0.5 || m.gapTags.includes('🔥 따라 사기 열기')) && !onlyMacro) tags.push({ k: 'gap', t: `🌙 밤사이 ${plus(m.gap)}${m.gapTags.length ? ` (${m.gapTags.join(', ')})` : ''}` });
     if (macro && Math.abs(mEff) >= 0.5) tags.push({ k: 'macro', t: `🌐 경제 뉴스 ${plus(mEff)}` });
     if (crowd >= 1.5) tags.push({ k: 'crowd', t: '🙋 친구들이 많이 샀어요 ↑' });
     if (crowd <= -1.5) tags.push({ k: 'crowd', t: '🙋 친구들이 많이 팔았어요 ↓' });
@@ -946,11 +968,12 @@ function closeMarket(room) {
     m.buyStreak = m.netWon > 0 ? m.buyStreak + 1 : 0;
     let bubbleState = pop ? 'pop' : deflate ? 'deflate' : bub ? 'warn' : undefined;
     if (pop) popped = { co: c.id, bub, pct: r1(dayPct) };
-    if (pop || deflate) delete room.bubble[c.id];
+    if (pop || deflate) { delete room.bubble[c.id]; m.hype = 0; }
     // 거품 생김: 심화 모드에서 3일 동안 22% 넘게 오르고, 우리 반이 이틀 넘게 계속 샀을 때
     const h = m.history;
     if (room.settings.mode === 'adv' && !bub && h.length >= 4 && m.buyStreak >= 2 && to / h[h.length - 4] - 1 >= 0.22 && room.day < room.settings.days) {
-      room.bubble[c.id] = { day: room.day, tries: 0, start: h[h.length - 4], rise: Math.round((to / h[h.length - 4] - 1) * 100), holders: players.filter((p) => (p.hold[c.id] || 0) > 0).map((p) => p.pid) };
+      const rise = (to / h[h.length - 4] - 1) * 100;
+      room.bubble[c.id] = { day: room.day, tries: 0, start: h[h.length - 4], rise: Math.round(rise), cause: ((m.hype || 0) + Math.max(0, crowd)) / rise >= 0.4 ? 'crowd' : 'news', holders: players.filter((p) => (p.hold[c.id] || 0) > 0).map((p) => p.pid) };
       bubbleState = 'new';
     }
     changes.push({ co: c.id, from, to, pct: r1(realPct), yclose: m.yclose, gap: m.gap, dayPct: r1(dayPct), flash: m.flash || undefined, limit, crowd: Math.round(crowd * 10) / 10, reasons, tags, preview: isPv || undefined, pricedin: isRv ? pv.prePct : undefined, beat: isRv && pv.beat ? true : undefined, shock: shock ? shock.title : undefined, macro: macro ? Math.round(mEff * 10) / 10 : undefined, bubble: bubbleState });
@@ -1108,7 +1131,7 @@ function closeMarket(room) {
     const h = room.market[popped.co].history;
     const span = room.day - popped.bub.day + 4;
     lesson = {
-      kind: 'bubble', co: popped.co, pct: popped.pct, rise: popped.bub.rise, warnDays: room.day - popped.bub.day,
+      kind: 'bubble', co: popped.co, pct: popped.pct, rise: popped.bub.rise, cause: popped.bub.cause, warnDays: room.day - popped.bub.day,
       prices: h.slice(-span), holders: popped.bub.holders.length,
       escaped: popped.bub.holders.filter((pid) => { const p = room.players.get(pid); return p && !((p.hold[popped.co] || 0) > 0); }).length,
     };
@@ -1377,7 +1400,7 @@ function publicState(room) {
         holders: players.filter((p) => (p.hold[c.id] || 0) > 0).length,
         bubble: !!room.bubble?.[c.id],
         buyQty: m.buyQty, sellQty: m.sellQty,
-        pressure: clamp((m.netWon / (Math.max(1, players.length) * room.settings.startCash)) * CROWD_K, -CROWD_MAX, CROWD_MAX) * R.riskCrowd[c.risk],
+        pressure: clamp((m.netWon / (Math.max(1, players.length) * room.settings.startCash)) * CROWD_K, -CROWD_MAX, CROWD_MAX) * R.riskCrowd[c.risk] * crowdBoost(room, m),
         div: c.div, // 정기 배당금 (0이면 성장 회사)
       };
     }),

@@ -208,13 +208,14 @@ body.teacher { height: 100%; background: #0a1230; display: grid; place-items: ce
 .art img.big { width: 18rem; height: 18rem; filter: drop-shadow(0 .5rem 0 rgba(42,26,14,.35)); animation: bob 2s ease-in-out infinite alternate; }
 .art .artname { position: absolute; bottom: 1.4rem; left: 0; right: 0; text-align: center; font-size: 2.2rem; color: #fff; -webkit-text-stroke: .25rem var(--ink); paint-order: stroke fill; }
 .evc { padding: 1.6rem 2rem; display: flex; flex-direction: column; gap: .9rem; min-height: 0; }
+.evm { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: calc(.9rem * var(--fs, 1)); } /* 글이 길면 글자를 줄여 버튼이 늘 보이게 */
 .rib { align-self: flex-start; background: var(--tone); color: #fff; border: .18rem solid var(--ink); padding: .15rem 1rem; border-radius: 99px; font-size: 1.4rem; }
-.evt { margin: 0; font-size: 3.6rem; line-height: 1.15; font-weight: 400; }
-.evx { margin: 0; font-size: 2rem; line-height: 1.45; }
-.eve { font-size: 1.8rem; background: #fff3cf; border: .2rem dashed var(--ink); border-radius: 1rem; padding: .6rem 1rem; line-height: 1.35; display: flex; gap: .6rem; align-items: center; }
+.evt { margin: 0; font-size: calc(3.6rem * var(--fs, 1)); line-height: 1.15; font-weight: 400; }
+.evx { margin: 0; font-size: calc(2rem * var(--fs, 1)); line-height: 1.45; }
+.eve { font-size: calc(1.8rem * var(--fs, 1)); background: #fff3cf; border: .2rem dashed var(--ink); border-radius: 1rem; padding: .6rem 1rem; line-height: 1.35; display: flex; gap: .6rem; align-items: center; }
 .eve img { width: 3rem; height: 3rem; flex: none; }
-.evd { font-size: 1.7rem; color: var(--good); display: flex; align-items: center; gap: .5rem; }
-.evb { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: .8rem; }
+.evd { margin: 0; font-size: calc(1.7rem * var(--fs, 1)); color: var(--good); display: flex; align-items: center; gap: .5rem; }
+.evb { flex: none; margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: .8rem; }
 .evb small { font-size: 1.3rem; opacity: .7; }
 
 /* 장 열림·마감 배너 */
@@ -317,7 +318,7 @@ body.teacher { height: 100%; background: #0a1230; display: grid; place-items: ce
 .evcard.flip .back, .evcard:not(.flip) .front { pointer-events: none; }
 
 /* 오늘의 주식 개념 */
-.lessonp { width: 92rem; display: grid; grid-template-columns: 34rem 1fr; grid-template-rows: auto 1fr auto; gap: 1rem 1.6rem; }
+.lessonp { width: 92rem; max-height: 55rem; display: grid; grid-template-columns: 34rem 1fr; grid-template-rows: auto minmax(0, 1fr) auto; gap: 1rem 1.6rem; } .lessonp .lright { min-height: 0; overflow-y: auto; } /* 설명이 길어도 아래 버튼은 늘 보여요 */
 .lessonp h2 { grid-column: 1 / -1; }
 .lessonp .ovbtns { grid-column: 1 / -1; margin-top: 0; }
 .lleft { background: #fff; border: .22rem solid var(--ink); border-radius: 1.2rem; padding: 1rem; display: flex; flex-direction: column; }
@@ -482,7 +483,7 @@ body.teacher { height: 100%; background: #0a1230; display: grid; place-items: ce
 .evcard.key .back { background: radial-gradient(#fff3cf, #ffc233); }
 .keyback span { color: var(--ink); font-size: 2.4rem; } .keyback b { font-size: 6rem !important; color: var(--ink); } .keyback img { width: 11rem; height: 11rem; animation: shake .6s .3s 2; }
 .ribs { display: flex; gap: .6rem; flex-wrap: wrap; } .rib.keyr { background: linear-gradient(#ffd95e, #ffb81f); color: var(--ink); font-size: 1.6rem; }
-.evcard.key .evt { font-size: 3.3rem; } .evcard.key .evx { font-size: 1.75rem; line-height: 1.4; }
+.evcard.key .evt { font-size: calc(3.3rem * var(--fs, 1)); } .evcard.key .evx { font-size: calc(1.75rem * var(--fs, 1)); line-height: 1.4; }
 .evrate { align-self: flex-start; display: flex; align-items: center; gap: 1.2rem; background: #101a33; color: #fff; border: .22rem solid var(--ink); border-radius: 1rem; padding: .3rem 1.4rem; } .evrate small { font-size: 1.4rem; } .evrate b { font-weight: 400; font-size: 3rem; line-height: 1.1; } .evrate em { font-style: normal; color: var(--gold); }
 .lessonp { box-shadow: 0 0 0 .6rem var(--gold), 0 1.2rem 0 .3rem var(--ink); }
 .keyrib2 { background: linear-gradient(#ffd95e, #ffb81f); border: .2rem solid var(--ink); border-radius: 99px; padding: .1rem 1.1rem; font-size: 1.6rem; white-space: nowrap; }
@@ -509,7 +510,7 @@ body.teacher { height: 100%; background: #0a1230; display: grid; place-items: ce
 .quiet2 { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; } .quiet2 .wy { column-gap: .5rem; padding-right: .5rem; } .quiet2 .wpath { grid-column: 2 / -1; margin: 0; font-size: 1.05rem; line-height: 1.2; } .quiet2 .wy .chg { font-size: 1.2rem; }
 
 /* ── 우리가 배운 경제 지식 ── */
-.learnp { width: 92rem; max-height: 54rem; overflow: auto; display: grid; grid-template-columns: 1.6fr 1fr; gap: 1rem 1.4rem; align-content: start; } .learnp h2, .learnp .ovbtns { grid-column: 1 / -1; margin: 0; }
+.learnp { width: 92rem; max-height: 54rem; overflow: hidden; display: grid; grid-template-columns: 1.6fr 1fr; grid-template-rows: auto minmax(0, 1fr) auto; gap: 1rem 1.4rem; } .learnp .lk { min-height: 0; overflow-y: auto; margin: 0; } /* 배운 것이 많으면 목록만 스크롤하고 아래 버튼은 늘 보여요 */ .learnp h2, .learnp .ovbtns { grid-column: 1 / -1; margin: 0; }
 .lk { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; align-content: start; }
 .lk li { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .1rem .8rem; background: linear-gradient(#fffdf3, #ffefbd); border: .2rem solid var(--ink); border-left: 1rem solid var(--gold); border-radius: 1rem; padding: .5rem 1rem; animation: rise .5s both; } .lk b { font-weight: 400; font-size: 1.8rem; } .lk small { font-size: 1.2rem; background: #fff; border: .14rem solid var(--ink); border-radius: 99px; padding: .05rem .7rem; } .lk span { grid-column: 1 / -1; font-size: 1.5rem; line-height: 1.35; }
 .lask { background: #fff; border: .2rem dashed var(--ink); border-radius: 1rem; padding: .8rem 1.1rem; align-self: start; } .lask b { font-weight: 400; font-size: 1.8rem; } .lask ul { margin: .4rem 0 0; padding-left: 1.4rem; font-size: 1.5rem; line-height: 1.4; } .lask li { margin-top: .5rem; }

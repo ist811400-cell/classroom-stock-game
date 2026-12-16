@@ -94,8 +94,21 @@
     setTimeout(render, ms + 30);
     render();
   }
+  // 주가 발표 숫자를 TV에서 다 보여 줬다면, 학생 화면 공개 신호를 기다리지 않고 바로 넘어갈 수 있어요
+  let revealDoneDay = 0;
+  const shownAll = () => S.phase === 'result' && revealDoneDay === S.day;
+  function canGo() {
+    if (!S || locked()) return false;
+    if (!waiting()) return true;
+    if (shownAll()) {
+      emit('host:revealed', { phase: S.phase, day: S.day }); // 서버는 받은 순서대로 처리해요: 공개 → 다음 날
+      return true;
+    }
+    T.toast('주가 발표가 끝나면 넘어갈 수 있어요.', true);
+    return false;
+  }
   function goNext() {
-    if (!S || locked() || waiting()) return;
+    if (!canGo()) return;
     const at = { phase: S.phase, day: S.day };
     lockNext(1500);
     emit('host:next', at);
@@ -105,8 +118,9 @@
     if (S && S.phase === phase && S.day === day && !S.revealed) emit('host:revealed', { phase, day });
   }
   $('#nextBtn').onclick = () => {
-    if (!S || locked() || waiting()) return;
+    if (!S || locked() || (waiting() && !shownAll())) return;
     SFX.play('tap');
+    if (S.phase === 'result' && ['reveal', 'lesson', 'summary', 'rules', 'players', 'clock'].includes(ovMode)) closeOv();
     if (S.phase === 'news' && ovMode === 'news') {
       lockNext(900);
       return closeOv();
@@ -127,7 +141,7 @@
   $('#btnEnd').onclick = () => confirmBox('게임을 지금 끝내고 최종 결과를 볼까요?', () => emit('host:end'));
   $('#btnReset').onclick = () => confirmBox('처음부터 다시 할까요? 모든 학생의 돈과 주식이 처음으로 돌아가요. (학생들은 그대로 남아요)', () => {
     finalShown = false;
-    revealedDay = 0;
+    revealedDay = revealDoneDay = 0;
     newsShownDay = 0;
     emit('host:reset');
   });
@@ -158,7 +172,7 @@
     } else if (s.phase === 'lobby' && prev && prev.phase !== 'lobby') {
       closeOv();
       finalShown = false;
-      revealedDay = 0;
+      revealedDay = revealDoneDay = 0;
       newsShownDay = 0;
       for (const c of s.companies) INIT[c.id] = c.history[0];
       seenFlash.clear();
@@ -245,8 +259,9 @@
       ...PHASES.map(([k, ic, b, sm], i) => el('div', { class: `ph${S.phase === k ? ' on' : cur > i || S.phase === 'final' ? ' done' : ''}` }, el('span', { class: 'pic' }, icon(ic)), el('div', {}, el('b', { text: b }), el('small', { text: sm }))))
     );
     const nb = $('#nextBtn');
-    nb.disabled = locked() || waiting();
-    nb.textContent = waiting() ? '발표 중…' : { lobby: '게임 시작 ▶', news: ovMode === 'news' ? '뉴스 닫기' : '장 열기 🔔', trade: '장 마감 🔔', result: S.day >= S.days ? '최종 결과 🏆' : '다음 날 ▶', final: '시상식 다시 보기' }[S.phase];
+    const held = waiting() && !shownAll();
+    nb.disabled = locked() || held;
+    nb.textContent = held ? '발표 중…' : { lobby: '게임 시작 ▶', news: ovMode === 'news' ? '뉴스 닫기' : '장 열기 🔔', trade: '장 마감 🔔', result: S.day >= S.days ? '최종 결과 🏆' : '다음 날 ▶', final: '시상식 다시 보기' }[S.phase];
     nb.classList.toggle('glow', nb.disabled ? false : S.phase === 'lobby' ? S.playerCount > 0 : S.phase !== 'trade');
     $('#timerBtn').hidden = $('#plus30').hidden = S.phase !== 'trade';
     $('#roomCode').textContent = `방 코드 ${S.code}`;
@@ -563,7 +578,11 @@
     }
   }
   $('#ov').addEventListener('click', (e) => {
-    if (e.target.id === 'ov' && ['rules', 'players', 'summary', 'lesson', 'clock'].includes(ovMode)) closeOv();
+    if (e.target.id !== 'ov') return;
+    // 어둡게 덮인 화면 위에서도 오른쪽 위 진행 버튼은 눌려요
+    const nb = $('#nextBtn').getBoundingClientRect();
+    if (ovMode !== 'confirm' && !$('#nextBtn').disabled && e.clientX >= nb.left && e.clientX <= nb.right && e.clientY >= nb.top && e.clientY <= nb.bottom) return $('#nextBtn').click();
+    if (['rules', 'players', 'summary', 'lesson', 'clock'].includes(ovMode)) closeOv();
   });
   function confirmBox(msg, yes) {
     openOv(
@@ -594,12 +613,16 @@
         el(
           'div',
           { class: 'evc' },
-          el('div', { class: 'ribs' }, n.key ? el('span', { class: 'rib keyr', text: `⭐ ${keyName} · ${n.key}` }) : null, el('span', { class: 'rib', text: ribbon })),
-          el('h3', { class: 'evt', text: n.title }),
-          n.rate || n.infl ? el('div', { class: 'evrates' }, T.econSigns(n, 'evrate')) : null,
-          el('p', { class: 'evx', text: n.body }),
-          n.dividend ? el('p', { class: 'evd' }, icon('gift'), `장이 끝날 때 이 주식을 가진 사람은 1주당 ${won(n.dividend)}을 받아요!`) : null,
-          el('div', { class: 'eve' }, img('/img/fx/bulb.gif'), n.think),
+          el(
+            'div',
+            { class: 'evm' },
+            el('div', { class: 'ribs' }, n.key ? el('span', { class: 'rib keyr', text: `⭐ ${keyName} · ${n.key}` }) : null, el('span', { class: 'rib', text: ribbon })),
+            el('h3', { class: 'evt', text: n.title }),
+            n.rate || n.infl ? el('div', { class: 'evrates' }, T.econSigns(n, 'evrate')) : null,
+            el('p', { class: 'evx', text: n.body }),
+            n.dividend ? el('p', { class: 'evd' }, icon('gift'), `장이 끝날 때 이 주식을 가진 사람은 1주당 ${won(n.dividend)}을 받아요!`) : null,
+            el('div', { class: 'eve' }, img('/img/fx/bulb.gif'), n.think)
+          ),
           el(
             'div',
             { class: 'evb' },
@@ -610,12 +633,27 @@
       )
     );
     openOv('news', el('div', { class: 'evwrap' }, card));
+    fitNews(card);
     if (n.key) SFX.play('drum');
     setTimeout(() => {
       card.classList.add('flip');
       SFX.play('whoosh');
       setTimeout(() => SFX.play(n.tag === 'bad' ? 'down' : n.tag === 'good' ? 'up' : 'tick', 0.7), 500);
     }, n.key ? 2200 : i === 0 ? 900 : 350);
+  }
+
+  // 뉴스 글이 길어 카드를 넘치면 글자를 조금씩 줄여요 (아래 버튼이 늘 보이도록)
+  function fitNews(card) {
+    const m = card.querySelector('.evm');
+    if (!m) return;
+    const fit = () => {
+      for (let fs = 1; fs >= 0.7; fs -= 0.05) {
+        m.style.setProperty('--fs', fs.toFixed(2));
+        if (m.scrollHeight <= m.clientHeight + 1) break;
+      }
+    };
+    fit();
+    document.fonts?.ready.then(() => card.isConnected && fit());
   }
 
   // ── 가격 발표 ──
@@ -670,6 +708,8 @@
         } else SFX.play(c.pct > 0 ? 'up' : c.pct < 0 ? 'down' : 'tick');
         if (k === orderIdx.length - 1) {
           btn.disabled = false;
+          revealDoneDay = res.day;
+          render();
           setTimeout(() => SFX.play('dayend'), 600);
           setTimeout(() => tellRevealed('result', res.day), 1000); // 숫자가 멈춘 뒤에 학생 화면에도
         }
@@ -702,8 +742,8 @@
         'div',
         { class: 'lright' },
         el('p', { class: 'lq' }, '쑥쑥 오르던 주가가 왜 ', el('b', { class: 'down', text: `하루 만에 ${pct(L.pct)}?` })),
-        el('div', { class: 'lstep' }, el('b', { text: '① 부풀기' }), el('span', { text: `친구들이 계속 사서 며칠 만에 +${L.rise}%! "다들 사니까 나도!" 하며 따라 사는 사람이 늘었어요.` })),
-        el('div', { class: 'lstep' }, el('b', { text: '② 꺼짐' }), el('span', { text: '회사가 그만큼 좋아진 건 아니었어요. 누군가 팔기 시작하자 다들 팔려고 하고, 사려는 사람이 없어 한꺼번에 무너졌어요.' })),
+        el('div', { class: 'lstep' }, el('b', { text: '① 부풀기' }), el('span', { text: L.cause === 'news' ? `좋은 소식으로 오르자 친구들이 계속 따라 사서 며칠 만에 +${L.rise}%! "더 오를 거야!" 하는 기대가 소식보다 더 크게 부풀었어요.` : `친구들이 며칠째 몰려 사서 +${L.rise}%! "다들 사니까 나도!" 하며 따라 사는 사람이 늘어 열기가 식지 않았어요.` })),
+        el('div', { class: 'lstep' }, el('b', { text: '② 꺼짐' }), el('span', { text: L.cause === 'news' ? '좋은 소식은 진짜였지만, 기대만큼의 값어치는 아니었어요. 누군가 팔기 시작하자 다들 팔려고 하고, 사려는 사람이 없어 한꺼번에 무너졌어요.' : '회사가 그만큼 좋아진 건 아니었어요. 누군가 팔기 시작하자 다들 팔려고 하고, 사려는 사람이 없어 한꺼번에 무너졌어요.' })),
         el('div', { class: 'lconcept' }, el('b', { text: '거품' }), el('span', { text: '회사의 실제 가치보다 기대와 인기 때문에 가격이 너무 오른 것. 언제 꺼질지 아무도 모르지만, 꺼질 때는 아주 빠르게 떨어져요.' })),
         el('p', { class: 'lsay', text: '💬 모두가 흥분해서 살 때, 한 번 더 생각하기' }),
         el('p', { class: 'lstat', text: `거품 경고 때 이 주식을 가지고 있던 친구 ${L.holders}명 중 ${L.escaped}명이 꺼지기 전에 팔았어요.` })
@@ -753,7 +793,7 @@
       );
     }
     if (L.kind === 'macro') [left, right] = macroLesson(L);
-    openOv('lesson', el('div', { class: `panel lessonp${L.simple ? ' simple' : ''}` }, el('h2', {}, el('span', { class: 'keyrib2', text: '⭐ 꼭 기억해요!' }), img('/img/fx/bulb.gif'), `오늘의 주식 개념: ${L.kind === 'pricedin' ? (L.beat ? '선반영과 새 정보' : '선반영') : L.kind === 'macro' ? L.topic : L.kind === 'bubble' ? '거품' : '분산 투자'}`), left, right, el('div', { class: 'ovbtns' }, el('button', { type: 'button', class: 'btn', onclick: openSummary }, '결과 자세히 보기 ▶'))));
+    openOv('lesson', el('div', { class: `panel lessonp${L.simple ? ' simple' : ''}` }, el('h2', {}, el('span', { class: 'keyrib2', text: '⭐ 꼭 기억해요!' }), img('/img/fx/bulb.gif'), `오늘의 주식 개념: ${L.kind === 'pricedin' ? (L.beat ? '선반영과 새 정보' : '선반영') : L.kind === 'macro' ? L.topic : L.kind === 'bubble' ? '거품' : '분산 투자'}`), left, right, el('div', { class: 'ovbtns' }, el('button', { type: 'button', class: 'btn sec', onclick: () => { closeOv(); goNext(); } }, S.day >= S.days ? '최종 결과 🏆' : '다음 날 ▶'), ' ', el('button', { type: 'button', class: 'btn', onclick: openSummary }, '결과 자세히 보기 ▶'))));
     setTimeout(() => SFX.play(L.kind === 'pricedin' ? 'news' : 'bonus'), 200);
   }
 
