@@ -546,3 +546,11 @@ body.teacher { height: 100%; background: #0a1230; display: grid; place-items: ce
 .feats { display: flex; gap: .3rem; }
 .fbtn { flex: 1 1 auto; white-space: nowrap; font: inherit; font-size: 1rem; padding: .15rem .3rem; border-radius: 99px; border: .16rem dashed rgba(42,26,14,.45); background: #f4efe6; color: rgba(42,26,14,.5); cursor: pointer; text-decoration: line-through; }
 .fbtn.on { border-style: solid; border-color: var(--ink); background: #e7f7ec; color: var(--ink); text-decoration: none; }
+
+/* 초보 모드: 오를까? 내릴까? 우리 반 예측 */
+.predtv { margin-top: .6rem; display: grid; gap: .3rem; }
+.predtv > b { font-size: 1.25rem; }
+.predtv .pbar { display: flex; height: 1.1rem; border-radius: 99px; overflow: hidden; border: .12rem solid var(--ink); background: #fff; }
+.predtv .pbar i { display: block; height: 100%; transition: width .4s; }
+.predtv .pbar .pu { background: var(--up); } .predtv .pbar .pd { background: var(--down); }
+.predtv .pnums { display: flex; justify-content: space-between; font-size: 1.1rem; font-weight: 800; }
